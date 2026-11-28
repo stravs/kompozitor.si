@@ -1,64 +1,46 @@
 ---
-title: Ali se bliža konec prevlade spletnih rezervacijskih platform?
+title: Ali se bliža konec prevlade rezervacijskih platform?
 description: "Na kratko: ne, ampak situacija se spreminja."
 date: 2026-11-28
 tldr:
-  - Platforme prinašajo vse več prenočitev. V Sloveniji leta 2025 že približno 70 % (leto prej 64 %).
-  - Od novembra 2024 lahko na lastni strani ponudite nižjo ceno kot na Bookingu, ne da bi vas platforma zaradi tega kaznovala.
-  - Gostje vse pogosteje iščejo z umetno inteligenco, ki jih ne vodi nujno na rezervacijske platforme.
-  - Platforme bodo ostale. Pametno pa je imeti poleg njih še lasten prodajni kanal.
+  - Rast rezervacij prek platform se v Evropi umirja, v Sloveniji pa še raste.
+  - Gostje vse pogosteje iščejo nastanitve z umetno inteligenco, brez obiska rezervacijske platforme.
+  - Od novembra 2024 lahko na lastni strani ponudite ugodnejšo ceno kot na Bookingu.
+  - Platforme bodo ostale, lastna spletna prisotnost pa postaja vse pomembnejša.
 ---
 
-Booking.com, Airbnb in Expedia so v zadnjih dveh desetletjih korenito spremenili turistično industrijo. Spletne turistične agencije (OTA – Online Travel Agencies) so tudi najmanjšim ponudnikom nastanitev omogočile dostop do svetovnega trga.
+Booking, Airbnb in Expedia (OTA) so malim ponudnikom nastanitev omogočili dostop do svetovnega trga. Njihova največja prednost je bila sposobnost povezovanja gostov s ponudniki nastanitev.
 
-Toda evropska zakonodaja, umetna inteligenca in nove priložnosti za neposredne rezervacije postopoma spreminjajo razmerje moči.
+Z umetno inteligenco se to spreminja.
 
-## Odvisnost od platform še vedno raste
+## Prvi znaki sprememb
 
-Leta 2025 je bilo v Sloveniji prek treh največjih rezervacijskih platform ustvarjenih 4,5 milijona prenočitev. To predstavlja približno 70 % vseh prenočitev v kategoriji nastanitev za kratkotrajno bivanje. Leto prej je ta delež znašal 64 %.
+Rast rezervacij prek spletnih platform se v Evropi umirja. Po podatkih Eurostata je medletna rast prenočitev v prvem četrtletju 2026 znašala 9,7 %, v drugem pa 5,3 %. V Avstriji je število prenočitev celo upadlo za 3 %.
 
-Podatki za zdaj ne kažejo na konec prevlade platform, temveč na vse večjo odvisnost ponudnikov nastanitev od njih.
+V Sloveniji rezervacije prek platform še vedno rastejo, zato o koncu njihove prevlade še ne moremo govoriti.
 
-<small>Vir: Statistični urad Republike Slovenije</small>
+<small>Vir: [Eurostat](https://ec.europa.eu/eurostat/statistics-explained/index.php?title=Short-stay_accommodation_offered_via_online_platforms_-_monthly_data)</small>
 
-## Evropa spreminja pravila igre
+## Spreminja se način iskanja nastanitev
 
-Od novembra 2024 mora Booking.com spoštovati evropski Akt o digitalnih trgih (DMA).
-
-Ponudniki nastanitev lahko na lastnih spletnih straneh ponudijo nižje cene in ugodnejše pogoje kot na Bookingu, ne da bi jih platforma zaradi tega kaznovala.
-
-Neposredna rezervacija je tako lahko ugodnejša za gosta in donosnejša za ponudnika nastanitve.
-
-<small>Vir: Evropska komisija</small>
-
-## Umetna inteligenca spreminja način iskanja nastanitev
-
-Gost lahko danes umetni inteligenci zastavi preprosto vprašanje:
+Gost lahko danes umetni inteligenci preprosto zastavi vprašanje:
 
 > »Poišči mi miren apartma na Bledu za dve osebi, z vrtom in parkiriščem.«
 
-Za iskanje nastanitve mu ni več treba obiskati rezervacijske platforme. Google je avgusta 2026 v ZDA začel uvajati tudi možnost rezerviranja hotelov neposredno znotraj iskalnika z umetno inteligenco.
+Za iskanje in primerjanje nastanitev mu ni več treba obiskati rezervacijske platforme.
 
-Platforme pri teh novostih sodelujejo, vendar niso več nujno prva postaja gosta pri načrtovanju potovanja.
+Platforme s tem ne izgubljajo nujno rezervacij, lahko pa izgubijo svojo vlogo glavnega mesta za odkrivanje nastanitev.
 
-Za ponudnike nastanitev postaja zato vse pomembneje, da so informacije o njih dostopne tudi zunaj rezervacijskih platform.
+<small>Vir: [Forbes Slovenija – Kam umetna inteligenca vodi tuje turiste](https://forbes.n1info.si/posel/kam-umetna-inteligenca-vodi-tuje-turiste-v-igri-le-nekaj-slovenskih-destinacij/)</small>
 
-<small>Vir: Google – rezerviranje potovanj z AI Mode</small>
+## Priložnost za neposredne rezervacije
 
-## Neposredne rezervacije dobivajo novo priložnost
+Tudi evropska zakonodaja spreminja razmere na trgu. Od novembra 2024 lahko ponudniki na svojih spletnih straneh ponujajo ugodnejše cene kot na Bookingu, ne da bi jih ta zaradi tega kaznoval.
 
-Po raziskavi evropskega združenja HOTREC iz leta 2026 je 51,3 % hotelskih rezervacij opravljenih neposredno pri hotelih.
+<small>Vir: [Evropska komisija](https://digital-strategy.ec.europa.eu/en/news/booking-must-now-comply-digital-markets-act)</small>
 
-Raziskovalna organizacija Skift Research pa napoveduje, da bi lahko do leta 2030 vrednost neposrednih spletnih rezervacij hotelov presegla vrednost rezervacij prek spletnih posrednikov.
+## Kaj to pomeni za sobodajalce?
 
-Čeprav se podatki nanašajo predvsem na hotele, nakazujejo priložnost tudi za manjše ponudnike nastanitev.
+Rezervacijske platforme bodo verjetno še dolgo pomemben prodajni kanal. Vendar njihova prevlada ni več samoumevna.
 
-<small>Vira: HOTREC – European Hotel Distribution Study 2026, Skift Research – Hotel Distribution Outlook</small>
-
-## Od odvisnosti k samostojnosti
-
-Spletne rezervacijske platforme bodo najverjetneje še dolgo pomemben del turistične industrije. Spreminja pa se način, kako gostje odkrivajo in rezervirajo nastanitve.
-
-Za sobodajalce zato ni ključno vprašanje, katera platforma bo prevladovala v prihodnosti, temveč ali bodo imeli poleg nje tudi lasten prodajni kanal.
-
-Prihodnost turizma morda ne bo brez posrednikov. Lahko pa bo manj odvisna od njih.
+**Ko gostje nastanitve vse pogosteje najdejo brez posrednikov, postaja lastna spletna prisotnost bistveno bolj pomembna.**
