@@ -60,10 +60,29 @@ const projects = [
     alt: 'Angleška naslovna stran InGreen s fotografijo hiše in vrta ter pregledom štirih enot',
   },
   {
-    name: 'Rose in Winter', id: 'rose-in-winter', note: 'Bled · Pet apartmajev', href: 'https://roseinwinter.com/', image: roseDesktop, mobile: roseMobile,
+    name: 'Rose in Winter', id: 'rose-in-winter', note: 'Bled · Pet apartmajev', href: 'https://roseinwinter.com/', image: roseDesktop, mobile: roseMobile, viewport: [1280, 900],
     alt: 'Angleška naslovna stran Rose in Winter z ilustracijo hiše in vrta ter pregledom apartmajev',
   },
 ];
+// Project previews are framed like the real windows the screenshots were taken in:
+// computer 1100×800 unless a project says otherwise, phone 430×900. A light crop of each page's first screen shows at once, and the
+// full screenshot (quality 60: text stays sharp, ~25 % lighter) covers it when loaded.
+const desktopWidths = [480, 720, 960, 1280];
+const desktopSizes = '(min-width: 1536px) 820px, (min-width: 1024px) 52vw, (min-width: 640px) 68vw, (min-resolution: 2.5dppx) 240px, 86vw';
+const mobileWidths = [120, 240, 390];
+const mobileSizes = '(min-width: 1536px) 290px, (min-width: 1024px) 18vw, (min-width: 640px) 24vw, 50vw';
+const upTo = (widths: number[], max: number) => widths.filter((w) => w <= max);
+const phoneViewport = 430 / 900;
+// From sm up the phone frame stretches to the computer frame's height. This sizes the
+// phone column so its screen is then exactly 430:900, after the frames' chrome (computer:
+// 1px border + 40px bar, phone: 5px border + 20px notch) and the 20px gap.
+const phoneColumn = ([width, height]: number[]) => {
+  const desktop = height / width, phone = 1 / phoneViewport;
+  const share = desktop / (desktop + phone);
+  const extra = (42 - 30 - 2 * desktop + 10 * phone) / (desktop + phone);
+  return `calc((100% - 20px) * ${share.toFixed(4)} + ${extra.toFixed(2)}px)`;
+};
+const loadingBadge = 'pointer-events-none absolute top-2 right-2 z-10 hidden items-center gap-1.5 rounded-full bg-(--ink)/80 px-2.5 py-1 text-[.65rem] font-medium text-white group-data-[loading]/pane:flex';
 const process = [
   ['Vi', 'Pošljete povezavo', 'Pošljete nam povezavo do oglasa na Bookingu ali Airbnbju. Za začetek ne potrebujemo ničesar drugega.'],
   ['Izba', 'Pripravimo predogled', 'Pregledamo oglas, fotografije in mnenja gostov. V 3 delovnih dneh vam pošljemo brezplačen predogled brez obveznosti.'],
@@ -150,7 +169,7 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
         </div>
         {/* Pure-CSS picker: each radio shows the article two siblings after it. */}
         <div style={`--project-count:${projects.length}`} class="mt-8 grid grid-cols-2 gap-x-2 gap-y-2 sm:mt-12 sm:grid-cols-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] lg:grid-rows-[repeat(var(--project-count),auto)_1fr] lg:gap-x-8 lg:gap-y-0">
-          {projects.map(({ name, id, note, href, image, mobile, alt }, i) => (
+          {projects.map(({ name, id, note, href, image, mobile, alt, viewport = [1100, 800] }, i) => (
             <Fragment>
               <input type="radio" name="projekt" id={`projekt-${id}`} value={id} checked={i === 0} class="sr-only" />
               <label for={`projekt-${id}`} class="relative flex min-h-12 min-w-0 cursor-pointer flex-col justify-center gap-1 border-b border-(--line) px-2 py-3 text-center text-(--muted) hover:bg-(--field)/55 hover:text-(--ink) motion-safe:transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-(--tone) after:opacity-0 sm:px-4 lg:col-start-1 lg:py-4 lg:pr-10 lg:text-left lg:first-of-type:border-t lg:after:inset-y-0 lg:after:right-auto lg:after:h-auto lg:after:w-0.5 [input:checked+&]:bg-(--field) [input:checked+&]:text-(--ink) [input:checked+&]:after:opacity-100 [input:focus-visible+&]:z-10 [input:focus-visible+&]:outline-2 [input:focus-visible+&]:-outline-offset-2">
@@ -160,20 +179,24 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
               </label>
               <article id={id} aria-label={name} class="order-last col-span-full hidden min-w-0 scroll-mt-6 pt-2 lg:col-span-1 lg:col-start-2 lg:row-span-full lg:pt-0 [input:checked+label+&]:block">
                 {/* From sm up, the desktop sets the row height and the phone stretches to match. On phones they stack. */}
-                <div class="grid items-stretch gap-4 rounded-[1.25rem] bg-(--field) p-3 ring-1 ring-(--ink)/12 sm:grid-cols-[minmax(0,1fr)_26%] sm:gap-5 sm:rounded-[1.6rem] sm:p-6 lg:p-8">
+                <div style={`--phone-column:${phoneColumn(viewport)}`} class="grid items-stretch gap-4 rounded-[1.25rem] bg-(--field) p-3 ring-1 ring-(--ink)/12 sm:grid-cols-[minmax(0,1fr)_var(--phone-column)] sm:gap-5 sm:rounded-[1.6rem] sm:p-6 lg:p-8">
                   <div class="overflow-hidden rounded-lg border border-(--ink)/15 bg-(--paper) shadow-[0_20px_40px_#101a1322] sm:rounded-xl">
                     <div class="flex min-h-7 items-center gap-2 border-b border-(--line) px-2.5 sm:min-h-10 sm:px-4" aria-hidden="true">
                       <span class="hidden gap-1.5 sm:flex"><span class="size-2.5 rounded-full bg-(--ink)/15"></span><span class="size-2.5 rounded-full bg-(--ink)/15"></span><span class="size-2.5 rounded-full bg-(--ink)/15"></span></span>
                       <span class="min-w-0 flex-1 truncate rounded-full bg-(--field) px-3 py-0.5 text-center text-[.65rem] text-(--muted) sm:py-1 sm:text-xs">{new URL(href).hostname}</span>
                     </div>
-                    <div role="region" tabindex="0" aria-label={`Računalniški predogled: ${name}`} class="aspect-[16/10] overflow-x-hidden overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
-                      <Image src={image} {alt} widths={[480, 720, 960, 1280]} sizes="(min-width: 1536px) 820px, (min-width: 1024px) 52vw, (min-width: 640px) 68vw, (min-resolution: 2.5dppx) 240px, 86vw" loading="lazy" class="block h-auto w-full" />
+                    <div role="region" tabindex="0" aria-label={`Računalniški predogled: ${name}`} style={`aspect-ratio:${viewport[0]}/${viewport[1]}`} class="group/pane relative overflow-x-hidden overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
+                      <Image src={image} alt="" width={image.width} height={Math.round(image.width * viewport[1] / viewport[0])} fit="cover" position="top" widths={upTo(desktopWidths, image.width)} sizes={desktopSizes} loading="lazy" data-first-screen class="absolute inset-x-0 top-0 h-auto w-full" />
+                      <Image src={image} {alt} widths={desktopWidths} sizes={desktopSizes} quality={60} loading="lazy" data-screenshot class="relative block h-auto w-full" />
+                      <span class={loadingBadge} aria-hidden="true"><span class="size-1.5 rounded-full bg-(--accent) motion-safe:animate-pulse"></span>Nalaganje</span>
                     </div>
                   </div>
-                  <div class="flex aspect-[9/17] w-[58%] flex-col justify-self-center overflow-hidden rounded-[1.2rem] border-4 border-(--ink) bg-(--ink) shadow-[0_12px_25px_#101a1340] sm:aspect-auto sm:w-auto sm:justify-self-stretch sm:rounded-[1.4rem] sm:border-[5px] sm:[contain:size]">
+                  <div class="flex w-[58%] flex-col justify-self-center overflow-hidden rounded-[1.2rem] border-4 border-(--ink) bg-(--ink) shadow-[0_12px_25px_#101a1340] sm:aspect-auto sm:w-auto sm:justify-self-stretch sm:rounded-[1.4rem] sm:border-[5px] sm:[contain:size]">
                     <div class="flex h-5 shrink-0 items-center justify-center" aria-hidden="true"><span class="h-1.5 w-1/3 rounded-full bg-white/25"></span></div>
-                    <div role="region" tabindex="0" aria-label={`Mobilni predogled: ${name}`} class="min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto bg-(--paper) [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
-                      <Image src={mobile} alt="" widths={[120, 240, 390]} sizes="(min-width: 1536px) 290px, (min-width: 1024px) 18vw, (min-width: 640px) 24vw, 50vw" loading="lazy" class="block h-auto w-full" />
+                    <div role="region" tabindex="0" aria-label={`Mobilni predogled: ${name}`} class="group/pane relative aspect-[430/900] overflow-x-hidden sm:aspect-auto sm:min-h-0 sm:flex-1 overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto bg-(--paper) [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
+                      <Image src={mobile} alt="" width={mobile.width} height={Math.round(mobile.width / phoneViewport)} fit="cover" position="top" widths={upTo(mobileWidths, mobile.width)} sizes={mobileSizes} loading="lazy" data-first-screen class="absolute inset-x-0 top-0 h-auto w-full" />
+                      <Image src={mobile} alt="" widths={mobileWidths} sizes={mobileSizes} quality={60} loading="lazy" data-screenshot class="relative block h-auto w-full" />
+                      <span class={loadingBadge} aria-hidden="true"><span class="size-1.5 rounded-full bg-(--accent) motion-safe:animate-pulse"></span>Nalaganje</span>
                     </div>
                   </div>
                 </div>
@@ -596,6 +619,33 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
     const resized = new ResizeObserver(follow);
     for (const pane of panes) resized.observe(pane);
     for (const img of project.querySelectorAll('img')) img.addEventListener('load', follow);
+  }
+
+  // Project previews. Hidden projects' lazy images never load by themselves, so:
+  // the light first-screen crops load once the section is near, a project's full
+  // screenshots load when the visitor points at, touches or focuses its tab, and
+  // "Nalaganje" shows on a preview until its full screenshot is in.
+  const projectsSection = document.getElementById('primer');
+  if (projectsSection) {
+    const eager = (images: Iterable<HTMLImageElement>) => { for (const img of images) img.loading = 'eager'; };
+    new IntersectionObserver((entries, observer) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      eager(projectsSection.querySelectorAll<HTMLImageElement>('img[data-first-screen]'));
+      observer.disconnect();
+    }, { rootMargin: '100% 0px' }).observe(projectsSection);
+    const warm = (article: Element | null | undefined) => { if (article) eager(article.querySelectorAll<HTMLImageElement>('img')); };
+    projectsSection.addEventListener('pointerover', (event) => warm((event.target as Element).closest('label')?.nextElementSibling));
+    projectsSection.addEventListener('focusin', (event) => {
+      if (event.target instanceof HTMLInputElement && event.target.name === 'projekt') warm(event.target.nextElementSibling?.nextElementSibling);
+    });
+    for (const img of projectsSection.querySelectorAll<HTMLImageElement>('img[data-screenshot]')) {
+      if (img.complete && img.naturalWidth) continue;
+      const pane = img.parentElement!;
+      pane.dataset.loading = '';
+      const done = () => { delete pane.dataset.loading; };
+      img.addEventListener('load', done, { once: true });
+      img.addEventListener('error', done, { once: true });
+    }
   }
 
   // Projects switch with CSS radios. Links to #project-id (e.g. from the hero)
