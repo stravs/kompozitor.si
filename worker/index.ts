@@ -85,9 +85,14 @@ export default {
       url.pathname = '/izba/';
       return env.ASSETS.fetch(new Request(url, request));
     }
-    // Articles: /clanki/ and /clanki/<slug>/ live under /izba/ in the build.
-    const article = url.pathname.match(/^\/clanki(?:\/[a-z0-9-]+)?\/?$/);
-    if (article) {
+    // The blog used to be /clanki/: send old links and search results to /blog/.
+    const oldBlog = url.pathname.match(/^\/clanki(\/[a-z0-9-]+)?\/?$/);
+    if (oldBlog) {
+      url.pathname = `/blog${oldBlog[1] ?? ''}/`;
+      return Response.redirect(url, 301);
+    }
+    // Blog: /blog/ and /blog/<slug>/ live under /izba/ in the build.
+    if (/^\/blog(?:\/[a-z0-9-]+)?\/?$/.test(url.pathname)) {
       // Add the slash here so the asset redirect never shows the /izba/ prefix.
       if (!url.pathname.endsWith('/')) {
         url.pathname += '/';

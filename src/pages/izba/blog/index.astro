@@ -1,19 +1,19 @@
 ---
 import Izba from '../../../layouts/Izba.astro';
 import { shell } from '../../../izba';
-import { formatDate, getArticles } from '../../../lib/clanki';
+import { formatDate, getPosts } from '../../../lib/blog';
 
-const articles = await getArticles();
+const posts = await getPosts();
 ---
-<Izba title="Članki — Izba" description="Članki za lastnike apartmajev in manjših nastanitev: Booking, lastna spletna stran, neposredne rezervacije in iskanje z umetno inteligenco." path="/clanki/">
+<Izba title="Blog — Izba" description="Blog za lastnike apartmajev in manjših nastanitev: Booking, lastna spletna stran, neposredne rezervacije in iskanje z umetno inteligenco." path="/blog/">
   <main id="vsebina" tabindex="-1" class={`${shell} pt-10 pb-16 sm:pt-16 sm:pb-24`}>
-    <h1 class="text-[clamp(2.35rem,6vw,4rem)] leading-[.98] font-semibold tracking-[-.05em]">Članki</h1>
+    <h1 class="text-[clamp(2.35rem,6vw,4rem)] leading-[.98] font-semibold tracking-[-.05em]">Blog</h1>
     <p class="mt-4 max-w-[48ch] text-base leading-[1.6] text-(--muted) sm:text-lg">Za lastnike apartmajev in manjših nastanitev.</p>
-    {articles.length === 0 ? (
-      <p class="mt-10 text-(--muted)">Prvi članki so v pripravi.</p>
+    {posts.length === 0 ? (
+      <p class="mt-10 text-(--muted)">Prve objave so v pripravi.</p>
     ) : (
       <ul class="mt-10 grid border-t border-(--line) sm:mt-14">
-        {articles.map(({ id, data }) => (
+        {posts.map(({ id, data }) => (
           <li class="border-b border-(--line)">
             <a href={`${id}/`} class="group grid gap-2 py-6 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-8 sm:py-8">
               <time datetime={data.date.toISOString()} class="text-sm text-(--muted)">{formatDate(data.date)}{data.draft && ' · osnutek'}</time>

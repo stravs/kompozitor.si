@@ -7,12 +7,12 @@ import fontLatinExt from '@fontsource-variable/instrument-sans/files/instrument-
 import ingreenDesktop from '../assets/projects/ingreen-full-desktop.webp';
 import { inbox } from '../data';
 import { origin, owner, phone, shell, tel, toHome } from '../izba';
-import { getArticles } from '../lib/clanki';
+import { getPosts } from '../lib/blog';
 
 interface Props {
   title: string;
   description: string;
-  /** Path on izba.kompozitor.si, e.g. '/' or '/clanki/slug/'. */
+  /** Path on izba.kompozitor.si, e.g. '/' or '/blog/slug/'. */
   path: string;
   published?: Date;
   schema?: object;
@@ -24,7 +24,7 @@ const base = path === '/' ? '' : home;
 const url = `${origin}${path}`;
 // Link preview for WhatsApp, Facebook, Viber… (1.9:1, the common card shape).
 const social = await getImage({ src: ingreenDesktop, width: 1100, height: 578, fit: 'cover', position: 'top', format: 'jpg' });
-const hasArticles = (await getArticles()).length > 0;
+const hasPosts = (await getPosts()).length > 0;
 const navLink = 'flex min-h-11 items-center hover:underline hover:underline-offset-4';
 ---
 <!doctype html>
@@ -72,7 +72,7 @@ const navLink = 'flex min-h-11 items-center hover:underline hover:underline-offs
     <slot />
 
     <footer class={`${shell} flex flex-wrap justify-between gap-x-5 gap-y-2 py-7 text-sm leading-relaxed text-(--muted) sm:py-9`}>
-      <p>Izba · storitev studia <a href="https://kompozitor.si/" class="font-semibold underline underline-offset-4">Kompozitor</a>{hasArticles && <> · <a href={`${home}clanki/`} class="underline underline-offset-4">Članki</a></>}</p>
+      <p>Izba · storitev studia <a href="https://kompozitor.si/" class="font-semibold underline underline-offset-4">Kompozitor</a>{hasPosts && <> · <a href={`${home}blog/`} class="underline underline-offset-4">Blog</a></>}</p>
       <p>{owner} · <a href={tel} class="underline underline-offset-4">{phone}</a> · <a href={`mailto:${inbox}`} class="underline underline-offset-4">{inbox}</a></p>
     </footer>
   </body>

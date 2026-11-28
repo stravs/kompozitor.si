@@ -1,17 +1,17 @@
 ---
 import { render } from 'astro:content';
 import Izba from '../../../layouts/Izba.astro';
-import { origin, shell } from '../../../izba';
-import { formatDate, getArticles } from '../../../lib/clanki';
+import { origin, owner, shell } from '../../../izba';
+import { formatDate, getPosts } from '../../../lib/blog';
 
 export async function getStaticPaths() {
-  return (await getArticles()).map((article) => ({ params: { id: article.id }, props: { article } }));
+  return (await getPosts()).map((post) => ({ params: { id: post.id }, props: { post } }));
 }
 
-const { article } = Astro.props;
-const { title, description, date, tldr } = article.data;
-const { Content } = await render(article);
-const path = `/clanki/${article.id}/`;
+const { post } = Astro.props;
+const { title, description, date, tldr } = post.data;
+const { Content } = await render(post);
+const path = `/blog/${post.id}/`;
 const schema = {
   '@context': 'https://schema.org',
   '@type': 'BlogPosting',
@@ -20,6 +20,7 @@ const schema = {
   datePublished: date.toISOString(),
   url: `${origin}${path}`,
   inLanguage: 'sl',
+  author: { '@type': 'Person', name: owner },
   publisher: { '@type': 'Organization', name: 'Izba', url: `${origin}/` },
 };
 // Markdown comes out as plain tags; style them here instead of a typography plugin.
@@ -37,8 +38,9 @@ const prose = [
 <Izba title={`${title} — Izba`} {description} {path} published={date} {schema}>
   <main id="vsebina" tabindex="-1" class={`${shell} pt-10 pb-16 sm:pt-16 sm:pb-24`}>
     <article class="mx-auto max-w-[42rem]">
-      <p class="text-sm text-(--muted)"><a href="../" class="underline underline-offset-4">Članki</a> · <time datetime={date.toISOString()}>{formatDate(date)}</time></p>
+      <p class="text-sm text-(--muted)"><a href="../" class="underline underline-offset-4">Blog</a></p>
       <h1 class="mt-4 text-[clamp(2.1rem,5.5vw,3.4rem)] leading-[1.02] font-semibold tracking-[-.045em] text-balance">{title}</h1>
+      <p class="mt-4 text-sm text-(--muted)"><span class="font-semibold text-(--ink)">{owner}</span>, Izba · <time datetime={date.toISOString()}>{formatDate(date)}</time></p>
       {tldr ? (
         <div class="mt-8 rounded-[1.4rem] bg-(--field) p-6 sm:p-7">
           <p class="text-sm font-semibold tracking-[-.015em]">Na kratko</p>
