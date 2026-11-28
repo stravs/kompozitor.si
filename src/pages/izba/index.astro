@@ -6,9 +6,7 @@ import nookMobile from '../../assets/projects/nook-full-mobile.webp';
 import olga from '../../assets/projects/olga-full-desktop.webp';
 import olgaMobile from '../../assets/projects/olga-full-mobile.webp';
 import ingreen from '../../assets/projects/ingreen-full-desktop.webp';
-import ingreenUnitMobile from '../../assets/projects/ingreen-full-mobile.webp';
-import ingreenDesktop from '../../assets/projects/ingreen-feature-desktop.webp';
-import ingreenMobile from '../../assets/projects/ingreen-feature-mobile.webp';
+import ingreenMobile from '../../assets/projects/ingreen-full-mobile.webp';
 import roseDesktop from '../../assets/projects/rose-in-winter-full-desktop.webp';
 import roseMobile from '../../assets/projects/rose-in-winter-full-mobile.webp';
 import reviewsShot from '../../assets/included/reviews.webp';
@@ -17,7 +15,7 @@ import siteDesktop from '../../assets/included/site-desktop.webp';
 import siteMobile from '../../assets/included/site-mobile.webp';
 import { inbox } from '../../data';
 import { getArticles } from '../../lib/clanki';
-import { euro, origin, owner, phone, pricing, shell, tel, whatsapp } from '../../izba';
+import { euro, origin, owner, phone, pricing, screen, shell, tel, whatsapp } from '../../izba';
 
 const display = 'text-[clamp(2.45rem,5.1vw,5rem)] font-semibold leading-[.99] tracking-[-.05em] [word-spacing:.025em]';
 const label = 'text-sm font-semibold tracking-[-.015em]';
@@ -42,7 +40,7 @@ const olgaUrl = 'https://apartments-olga.si/';
 // Hero carousel. Inactive slides wait lower down; the active one rises into place.
 const enter = 'opacity-0 transition duration-700 ease-[cubic-bezier(.2,.8,.2,1)] group-data-active:translate-y-0 group-data-active:scale-100 group-data-active:rotate-0 group-data-active:opacity-100 motion-reduce:transition-none';
 const featured = [
-  { name: 'InGreen', id: 'ingreen', place: 'Obrne, Slovenija', desktop: ingreenDesktop, mobile: ingreenMobile, alt: 'Naslovna stran InGreen s fotografijo hiše in vrta ter dostopom do apartmajev' },
+  { name: 'InGreen', id: 'ingreen', place: 'Obrne, Slovenija', desktop: ingreen, mobile: ingreenMobile, alt: 'Naslovna stran InGreen s fotografijo hiše in vrta ter dostopom do apartmajev' },
   { name: 'Nature Nook', id: 'nature-nook', place: 'Bled, Slovenija', desktop: nook, mobile: nookMobile, alt: 'Naslovna stran Nature Nook z veliko fotografijo terase med krošnjami' },
   { name: 'Apartments Olga', id: 'apartments-olga', place: 'Bled, Slovenija', desktop: olga, mobile: olgaMobile, alt: 'Naslovna stran Apartments Olga s kolažem fotografij apartmajev' },
 ];
@@ -56,32 +54,33 @@ const projects = [
     alt: 'Angleška naslovna stran Apartments Olga s kolažem fotografij in pregledom apartmajev na obeh lokacijah',
   },
   {
-    name: 'InGreen', id: 'ingreen', note: 'Obrne · Štirje apartmaji', href: ingreenUrl, image: ingreen, mobile: ingreenUnitMobile,
+    name: 'InGreen', id: 'ingreen', note: 'Obrne · Štirje apartmaji', href: ingreenUrl, image: ingreen, mobile: ingreenMobile,
     alt: 'Angleška naslovna stran InGreen s fotografijo hiše in vrta ter pregledom štirih enot',
   },
   {
-    name: 'Rose in Winter', id: 'rose-in-winter', note: 'Bled · Pet apartmajev', href: 'https://roseinwinter.com/', image: roseDesktop, mobile: roseMobile, viewport: [1280, 900],
+    name: 'Rose in Winter', id: 'rose-in-winter', note: 'Bled · Pet apartmajev', href: 'https://roseinwinter.com/', image: roseDesktop, mobile: roseMobile,
     alt: 'Angleška naslovna stran Rose in Winter z ilustracijo hiše in vrta ter pregledom apartmajev',
   },
 ];
-// Project previews are framed like the real windows the screenshots were taken in:
-// computer 1100×800 unless a project says otherwise, phone 430×900. A light crop of each page's first screen shows at once, and the
-// full screenshot (quality 60: text stays sharp, ~25 % lighter) covers it when loaded.
+// Project previews: `npm run capture` screenshots every site at the `screen` sizes, and the
+// frames below have exactly those proportions, so each first screen fits as in a real
+// browser and phone. A light crop of the first screen shows at once; the full screenshot
+// (quality 60: text stays sharp, ~25 % lighter) covers it when loaded.
+const firstScreen = (width: number, { width: w, height: h }: { width: number; height: number }) => Math.round(width * h / w);
 const desktopWidths = [480, 720, 960, 1280];
 const desktopSizes = '(min-width: 1536px) 820px, (min-width: 1024px) 52vw, (min-width: 640px) 68vw, (min-resolution: 2.5dppx) 240px, 86vw';
 const mobileWidths = [120, 240, 390];
 const mobileSizes = '(min-width: 1536px) 290px, (min-width: 1024px) 18vw, (min-width: 640px) 24vw, 50vw';
-const upTo = (widths: number[], max: number) => widths.filter((w) => w <= max);
-const phoneViewport = 430 / 900;
-// From sm up the phone frame stretches to the computer frame's height. This sizes the
-// phone column so its screen is then exactly 430:900, after the frames' chrome (computer:
+// From sm up the phone frame stretches to the computer frame's height. This sizes the phone
+// column so its screen then has the phone's proportions, after the frames' chrome (computer:
 // 1px border + 40px bar, phone: 5px border + 20px notch) and the 20px gap.
-const phoneColumn = ([width, height]: number[]) => {
-  const desktop = height / width, phone = 1 / phoneViewport;
+const phoneColumn = (() => {
+  const desktop = screen.desktop.height / screen.desktop.width, phone = screen.mobile.height / screen.mobile.width;
   const share = desktop / (desktop + phone);
   const extra = (42 - 30 - 2 * desktop + 10 * phone) / (desktop + phone);
   return `calc((100% - 20px) * ${share.toFixed(4)} + ${extra.toFixed(2)}px)`;
-};
+})();
+const previewVars = `--phone-column:${phoneColumn};--desktop-aspect:${screen.desktop.width}/${screen.desktop.height};--mobile-aspect:${screen.mobile.width}/${screen.mobile.height}`;
 const loadingBadge = 'pointer-events-none absolute top-2 right-2 z-10 hidden items-center gap-1.5 rounded-full bg-(--ink)/80 px-2.5 py-1 text-[.65rem] font-medium text-white group-data-[loading]/pane:flex';
 const process = [
   ['Vi', 'Pošljete povezavo', 'Pošljete nam povezavo do oglasa na Bookingu ali Airbnbju. Za začetek ne potrebujemo ničesar drugega.'],
@@ -120,11 +119,11 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
 ---
 <Izba {title} {description} path="/" {schema}>
     <main id="vsebina" tabindex="-1">
-      <section class={`${shell} grid gap-7 pt-8 pb-11 sm:gap-12 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)] lg:items-center lg:gap-9 lg:py-[clamp(3.25rem,5vw,5.5rem)] xl:gap-12`}>
+      <section class={`${shell} grid gap-7 pt-8 pb-11 sm:gap-12 sm:py-16 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.04fr)] lg:landscape:min-h-[calc(100svh-5rem)] lg:items-center lg:gap-9 lg:py-10 xl:gap-12`}>
         <div>
           <p class="flex items-baseline gap-2.5 text-sm font-medium text-(--muted)"><span class="size-2 shrink-0 rounded-full bg-(--tone)" aria-hidden="true"></span>Spletne strani za apartmaje in manjše nastanitve</p>
-          <h1 class="mt-4 max-w-[15ch] text-[clamp(2.35rem,11vw,3.55rem)] leading-[.96] font-semibold tracking-[-.052em] text-balance [word-spacing:.025em] sm:mt-6 sm:text-[clamp(3.35rem,6.5vw,4.5rem)] lg:text-[clamp(3.35rem,5.72vw,6rem)]">Iz vašega <span class="sr-only text-(--deep) motion-reduce:not-sr-only">Booking.com/<wbr />Airbnb</span><span class="inline-grid text-(--deep) motion-reduce:hidden"><span aria-hidden="true" class="col-start-1 row-start-1 animate-roll will-change-transform">Booking.com</span><span aria-hidden="true" class="col-start-1 row-start-1 animate-roll opacity-0 will-change-transform [animation-delay:-3s]">Airbnb</span></span> oglasa do spletne strani <span class="block"><span class="relative isolate -mx-[.1em] inline-block before:absolute before:inset-0 before:-z-10 before:origin-left before:animate-highlight before:rounded-[.12em] before:bg-(--deep) motion-reduce:before:animate-none"><span class="-my-[.1em] inline-block bg-[linear-gradient(to_right,var(--accent)_50%,var(--ink)_50%)] bg-size-[200%_100%] bg-left bg-clip-text px-[.1em] py-[.1em] text-transparent animate-highlight-text motion-reduce:animate-none">po meri.</span></span></span></h1>
-          <p class="mt-5 max-w-[45ch] text-base leading-[1.6] text-(--muted) sm:mt-6 sm:text-lg">Pošljete nam povezavo do oglasa, mi pa pripravimo spletno stran za vašo nastanitev v štirih jezikih. Oglas obdržite, gostje pa vam lahko pišejo tudi neposredno.</p>
+          <h1 class="mt-4 max-w-[15ch] text-[clamp(2.35rem,11vw,3.55rem)] leading-[.96] font-semibold tracking-[-.052em] text-balance [word-spacing:.025em] sm:mt-6 sm:text-[clamp(3.35rem,6.5vw,4.5rem)] lg:text-[clamp(3.35rem,5.72vw,6rem)]">Ne prepustite <span class="relative isolate -mx-[.1em] inline-block before:absolute before:inset-0 before:-z-10 before:origin-left before:animate-highlight before:rounded-[.12em] before:bg-(--deep) motion-reduce:before:animate-none"><span class="-my-[.1em] inline-block bg-[linear-gradient(to_right,var(--accent)_50%,var(--ink)_50%)] bg-size-[200%_100%] bg-left bg-clip-text px-[.1em] py-[.1em] text-transparent animate-highlight-text motion-reduce:animate-none">vseh</span></span> rezervacij posrednikom.</h1>
+          <p class="mt-5 max-w-[45ch] text-base leading-[1.6] text-(--muted) sm:mt-6 sm:text-lg">Iz vašega obstoječega oglasa na Bookingu ali Airbnbju sestavimo spletno stran po meri, na kateri vas gostje najdejo in kontaktirajo neposredno.</p>
           <div class="mt-5 flex flex-wrap items-center gap-3 sm:mt-8">
             <a href="#stik" class={button}>Pošljite povezavo do oglasa</a>
             <a href="#primer" class={`${buttonBase} border border-(--line) hover:border-(--ink) hover:bg-(--field)`}>Poglejte primere</a>
@@ -140,10 +139,10 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
             {featured.map(({ name, id, place, desktop, mobile, alt }, i) => (
               <a href={`#${id}`} data-slide data-active={i === 0 ? '' : undefined} inert={i !== 0} aria-label={`Projekt ${name}`} class="group absolute inset-0 opacity-0 transition-opacity duration-500 data-active:opacity-100 motion-reduce:transition-none">
                 <div class={`absolute top-[14%] left-[6%] w-[81%] ${enter} translate-y-8 scale-[.96]`}>
-                  <Image src={desktop} {alt} width={1100} height={688} fit="cover" position="top" widths={[320, 480, 720, 960, 1100]} sizes="(min-width: 1536px) 560px, (min-width: 1024px) 39vw, 76vw" loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : 'low'} class="block w-full rounded-[.55rem] border border-white/55 shadow-[0_20px_40px_#101a1333] motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-[cubic-bezier(.22,1,.36,1)] motion-safe:will-change-transform motion-safe:group-hover:-translate-y-1.5 sm:rounded-xl" />
+                  <Image src={desktop} {alt} width={1100} height={firstScreen(1100, screen.desktop)} fit="cover" position="top" widths={[320, 480, 720, 960, 1100]} sizes="(min-width: 1536px) 560px, (min-width: 1024px) 39vw, 76vw" loading={i === 0 ? 'eager' : 'lazy'} fetchpriority={i === 0 ? 'high' : 'low'} class="block w-full rounded-[.55rem] border border-white/55 shadow-[0_20px_40px_#101a1333] motion-safe:transition-transform motion-safe:duration-700 motion-safe:ease-[cubic-bezier(.22,1,.36,1)] motion-safe:will-change-transform motion-safe:group-hover:-translate-y-1.5 sm:rounded-xl" />
                 </div>
                 <div class={`absolute right-[6%] bottom-[8%] w-[23%] ${enter} translate-y-16 rotate-6 group-data-active:delay-150`}>
-                  <Image src={mobile} alt="" width={390} height={740} fit="cover" position="top" widths={[120, 180, 240, 390]} sizes="(min-width: 1536px) 168px, (min-width: 1024px) 12vw, 22vw" loading={i === 0 ? 'eager' : 'lazy'} fetchpriority="low" class="block w-full rounded-[.5rem] border-[3px] border-(--ink) shadow-[0_12px_25px_#101a1340] motion-safe:transition-transform motion-safe:delay-75 motion-safe:duration-700 motion-safe:ease-[cubic-bezier(.22,1,.36,1)] motion-safe:will-change-transform motion-safe:group-hover:-translate-y-2.5 sm:rounded-[1rem] sm:border-4" />
+                  <Image src={mobile} alt="" width={390} height={firstScreen(390, screen.mobile)} fit="cover" position="top" widths={[120, 180, 240, 390]} sizes="(min-width: 1536px) 168px, (min-width: 1024px) 12vw, 22vw" loading={i === 0 ? 'eager' : 'lazy'} fetchpriority="low" class="block w-full rounded-[.5rem] border-[3px] border-(--ink) shadow-[0_12px_25px_#101a1340] motion-safe:transition-transform motion-safe:delay-75 motion-safe:duration-700 motion-safe:ease-[cubic-bezier(.22,1,.36,1)] motion-safe:will-change-transform motion-safe:group-hover:-translate-y-2.5 sm:rounded-[1rem] sm:border-4" />
                 </div>
                 <span class={`absolute bottom-3 left-4 flex items-center gap-2 text-xs whitespace-nowrap text-(--ink) sm:bottom-4 sm:left-6 lg:left-1/2 lg:-translate-x-1/2 ${enter} group-data-active:delay-300`}><span class="size-1.5 rounded-full bg-(--deep)" aria-hidden="true"></span>{place}</span>
               </a>
@@ -168,8 +167,8 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
           </div>
         </div>
         {/* Pure-CSS picker: each radio shows the article two siblings after it. */}
-        <div style={`--project-count:${projects.length}`} class="mt-8 grid grid-cols-2 gap-x-2 gap-y-2 sm:mt-12 sm:grid-cols-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] lg:grid-rows-[repeat(var(--project-count),auto)_1fr] lg:gap-x-8 lg:gap-y-0">
-          {projects.map(({ name, id, note, href, image, mobile, alt, viewport = [1100, 800] }, i) => (
+        <div style={`--project-count:${projects.length};${previewVars}`} class="mt-8 grid grid-cols-2 gap-x-2 gap-y-2 sm:mt-12 sm:grid-cols-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,3fr)] lg:grid-rows-[repeat(var(--project-count),auto)_1fr] lg:gap-x-8 lg:gap-y-0">
+          {projects.map(({ name, id, note, href, image, mobile, alt }, i) => (
             <Fragment>
               <input type="radio" name="projekt" id={`projekt-${id}`} value={id} checked={i === 0} class="sr-only" />
               <label for={`projekt-${id}`} class="relative flex min-h-12 min-w-0 cursor-pointer flex-col justify-center gap-1 border-b border-(--line) px-2 py-3 text-center text-(--muted) hover:bg-(--field)/55 hover:text-(--ink) motion-safe:transition-colors after:pointer-events-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:bg-(--tone) after:opacity-0 sm:px-4 lg:col-start-1 lg:py-4 lg:pr-10 lg:text-left lg:first-of-type:border-t lg:after:inset-y-0 lg:after:right-auto lg:after:h-auto lg:after:w-0.5 [input:checked+&]:bg-(--field) [input:checked+&]:text-(--ink) [input:checked+&]:after:opacity-100 [input:focus-visible+&]:z-10 [input:focus-visible+&]:outline-2 [input:focus-visible+&]:-outline-offset-2">
@@ -179,22 +178,22 @@ const articleTitles = new Map((await getArticles()).map(({ id, data }) => [id, d
               </label>
               <article id={id} aria-label={name} class="order-last col-span-full hidden min-w-0 scroll-mt-6 pt-2 lg:col-span-1 lg:col-start-2 lg:row-span-full lg:pt-0 [input:checked+label+&]:block">
                 {/* From sm up, the desktop sets the row height and the phone stretches to match. On phones they stack. */}
-                <div style={`--phone-column:${phoneColumn(viewport)}`} class="grid items-stretch gap-4 rounded-[1.25rem] bg-(--field) p-3 ring-1 ring-(--ink)/12 sm:grid-cols-[minmax(0,1fr)_var(--phone-column)] sm:gap-5 sm:rounded-[1.6rem] sm:p-6 lg:p-8">
+                <div class="grid items-stretch gap-4 rounded-[1.25rem] bg-(--field) p-3 ring-1 ring-(--ink)/12 sm:grid-cols-[minmax(0,1fr)_var(--phone-column)] sm:gap-5 sm:rounded-[1.6rem] sm:p-6 lg:p-8">
                   <div class="overflow-hidden rounded-lg border border-(--ink)/15 bg-(--paper) shadow-[0_20px_40px_#101a1322] sm:rounded-xl">
                     <div class="flex min-h-7 items-center gap-2 border-b border-(--line) px-2.5 sm:min-h-10 sm:px-4" aria-hidden="true">
                       <span class="hidden gap-1.5 sm:flex"><span class="size-2.5 rounded-full bg-(--ink)/15"></span><span class="size-2.5 rounded-full bg-(--ink)/15"></span><span class="size-2.5 rounded-full bg-(--ink)/15"></span></span>
                       <span class="min-w-0 flex-1 truncate rounded-full bg-(--field) px-3 py-0.5 text-center text-[.65rem] text-(--muted) sm:py-1 sm:text-xs">{new URL(href).hostname}</span>
                     </div>
-                    <div role="region" tabindex="0" aria-label={`Računalniški predogled: ${name}`} style={`aspect-ratio:${viewport[0]}/${viewport[1]}`} class="group/pane relative overflow-x-hidden overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
-                      <Image src={image} alt="" width={image.width} height={Math.round(image.width * viewport[1] / viewport[0])} fit="cover" position="top" widths={upTo(desktopWidths, image.width)} sizes={desktopSizes} loading="lazy" data-first-screen class="absolute inset-x-0 top-0 h-auto w-full" />
+                    <div role="region" tabindex="0" aria-label={`Računalniški predogled: ${name}`} class="group/pane relative aspect-(--desktop-aspect) overflow-x-hidden overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
+                      <Image src={image} alt="" width={image.width} height={firstScreen(image.width, screen.desktop)} fit="cover" position="top" widths={desktopWidths} sizes={desktopSizes} loading="lazy" data-first-screen class="absolute inset-x-0 top-0 h-auto w-full" />
                       <Image src={image} {alt} widths={desktopWidths} sizes={desktopSizes} quality={60} loading="lazy" data-screenshot class="relative block h-auto w-full" />
                       <span class={loadingBadge} aria-hidden="true"><span class="size-1.5 rounded-full bg-(--accent) motion-safe:animate-pulse"></span>Nalaganje</span>
                     </div>
                   </div>
                   <div class="flex w-[58%] flex-col justify-self-center overflow-hidden rounded-[1.2rem] border-4 border-(--ink) bg-(--ink) shadow-[0_12px_25px_#101a1340] sm:aspect-auto sm:w-auto sm:justify-self-stretch sm:rounded-[1.4rem] sm:border-[5px] sm:[contain:size]">
                     <div class="flex h-5 shrink-0 items-center justify-center" aria-hidden="true"><span class="h-1.5 w-1/3 rounded-full bg-white/25"></span></div>
-                    <div role="region" tabindex="0" aria-label={`Mobilni predogled: ${name}`} class="group/pane relative aspect-[430/900] overflow-x-hidden sm:aspect-auto sm:min-h-0 sm:flex-1 overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto bg-(--paper) [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
-                      <Image src={mobile} alt="" width={mobile.width} height={Math.round(mobile.width / phoneViewport)} fit="cover" position="top" widths={upTo(mobileWidths, mobile.width)} sizes={mobileSizes} loading="lazy" data-first-screen class="absolute inset-x-0 top-0 h-auto w-full" />
+                    <div role="region" tabindex="0" aria-label={`Mobilni predogled: ${name}`} class="group/pane relative aspect-(--mobile-aspect) overflow-x-hidden sm:aspect-auto sm:min-h-0 sm:flex-1 overflow-y-auto overscroll-contain pointer-coarse:overscroll-auto bg-(--paper) [scrollbar-width:thin] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--tone)">
+                      <Image src={mobile} alt="" width={mobile.width} height={firstScreen(mobile.width, screen.mobile)} fit="cover" position="top" widths={mobileWidths} sizes={mobileSizes} loading="lazy" data-first-screen class="absolute inset-x-0 top-0 h-auto w-full" />
                       <Image src={mobile} alt="" widths={mobileWidths} sizes={mobileSizes} quality={60} loading="lazy" data-screenshot class="relative block h-auto w-full" />
                       <span class={loadingBadge} aria-hidden="true"><span class="size-1.5 rounded-full bg-(--accent) motion-safe:animate-pulse"></span>Nalaganje</span>
                     </div>

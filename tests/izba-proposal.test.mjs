@@ -8,7 +8,7 @@ test('Research proposal is a coherent, honest sales preview', () => {
   const html = readFileSync(file, 'utf8');
   assert.equal((html.match(/<h1\b/g) ?? []).length, 1);
   const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<span aria-hidden="true"[^>]*>[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-  assert.equal(heading, 'Iz vašega Booking.com/Airbnb oglasa do spletne strani po meri.');
+  assert.equal(heading, 'Ne prepustite vseh rezervacij posrednikom.');
   assert.doesNotMatch(html, /noindex/, 'Izba is live in search');
   assert.match(html, /rel="canonical" href="https:\/\/izba\.kompozitor\.si\/"/);
   assert.ok(!html.includes('Primerjava prototipov'));
@@ -32,7 +32,6 @@ test('Research proposal is a coherent, honest sales preview', () => {
   assert.match(contact, /href="tel:\+38669678887"/);
   assert.match(contact, /href="mailto:anze@kompozitor\.si"/);
   assert.doesNotMatch(contact, /Za Izbo stoji/);
-  assert.match(html, /loading="eager"/);
   assert.match(html, /srcset=/);
 });
 

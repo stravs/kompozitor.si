@@ -10,7 +10,8 @@
     "preview": "astro preview",
     "check": "astro check",
     "cf:dev": "npm run build && wrangler dev --ip 0.0.0.0",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "capture": "node scripts/capture-projects.ts"
   },
   "keywords": [],
   "author": "",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "playwright": "^1.64.1",
     "typescript": "^6.0.3",
     "wrangler": "^4.165.0"
   }
