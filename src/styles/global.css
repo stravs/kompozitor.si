@@ -8,7 +8,7 @@
     to { transform: scaleX(1); }
   }
 
-  /* Hero "vseh" marker: sweeps in once on load, then stays. */
+  /* Hero marker: sweeps in once on load, then stays. */
   --animate-highlight: highlight .8s cubic-bezier(.65, 0, .35, 1) .5s backwards;
   @keyframes highlight {
     from { transform: scaleX(0); }

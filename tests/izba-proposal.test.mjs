@@ -8,7 +8,8 @@ test('Research proposal is a coherent, honest sales preview', () => {
   const html = readFileSync(file, 'utf8');
   assert.equal((html.match(/<h1\b/g) ?? []).length, 1);
   const heading = html.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/)?.[1].replace(/<span aria-hidden="true"[^>]*>[^<]*<\/span>/g, '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
-  assert.equal(heading, 'Ne prepustite vseh rezervacij posrednikom.');
+  assert.equal(heading, 'Vse rezervacije ne potrebujejo posrednika.');
+  assert.match(html, /<h1\b[^>]*>[^<]*<span class="[^"]*\bbefore:animate-highlight\b[^"]*"><span[^>]*>ne potrebujejo<\/span><\/span> posrednika\.<\/h1>/);
   assert.doesNotMatch(html, /noindex/, 'Izba is live in search');
   assert.match(html, /rel="canonical" href="https:\/\/izba\.kompozitor\.si\/"/);
   assert.ok(!html.includes('Primerjava prototipov'));
