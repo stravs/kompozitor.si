@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { update, deliveries, day } from "../monitor/model.mjs";
+import { update, deliveries, analytics, day } from "../monitor/model.mjs";
 
 test("outages open once, resolve, and leave domain warnings active", () => {
   const now = Date.now();
@@ -16,6 +16,31 @@ test("outages open once, resolve, and leave domain warnings active", () => {
   assert.equal(
     site.incidents.find((i) => i.kind === "offline").end,
     now + 600000,
+  );
+});
+test("period boundaries include only completed hours and preserve missing data", () => {
+  const now = 1000 * 3600000 + 1234;
+  const traffic = [0, 1, 24, 25, 168, 169, 720, 721].map((age) => ({
+    hour: 1000 - age,
+    visits: 1,
+    views: 2,
+  }));
+  const data = analytics(traffic, null, now);
+  const totals = (range) => range.traffic.reduce((n, row) => n + row.visits, 0);
+  assert.deepEqual(
+    [data, data.ranges["7d"], data.ranges["30d"]].map(totals),
+    [2, 4, 6],
+  );
+  assert.equal(data.ranges["30d"].mail, null);
+  assert.equal(analytics(null, [], now).ranges["7d"].mail.sent, 0);
+});
+test("uptime retains 30 days of observed checks without inventing missing hours", () => {
+  const site = { incidents: [] };
+  for (const hour of [0, 1, 48, 720])
+    update(site, { online: true, ms: 100 }, hour * 3600000);
+  assert.deepEqual(
+    site.hours.map((h) => h.hour),
+    [1, 48, 720],
   );
 });
 test("failed deliveries stay distinct from delivered messages", () => {
@@ -80,16 +105,23 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       if (query.includes("emailSending")) {
         const rows = [
           {
-            dimensions: { status: "delivered", datetimeHour: variables.start },
+            dimensions: { status: "delivered", datetimeHour: variables.end },
             count: 3,
           },
         ];
         const routing = [
           {
-            dimensions: { status: "delivered", datetimeHour: variables.start },
+            dimensions: { status: "delivered", datetimeHour: variables.end },
             count: 2,
           },
         ];
+        rows.push({
+          dimensions: {
+            status: "deliveryFailed",
+            datetimeHour: variables.start,
+          },
+          count: 1,
+        });
         const zone = hasMessages
           ? { rows, routing }
           : { rows: [], routing: [] };
@@ -97,11 +129,21 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       }
       const rows = ["example.si", "www.example.si", "other.si"].map(
         (requestHost) => ({
-          dimensions: { requestHost, datetimeHour: variables.start },
+          dimensions: { requestHost, datetimeHour: variables.end },
           sum: { visits: 2 },
           count: 5,
         }),
       );
+      rows.push({
+        dimensions: {
+          requestHost: "example.si",
+          datetimeHour: new Date(
+            Date.parse(variables.end) - 24 * 3600000,
+          ).toISOString(),
+        },
+        sum: { visits: 9 },
+        count: 14,
+      });
       return Response.json({ data: { viewer: { accounts: [{ rows }] } } });
     }
     if (url.startsWith("https://cloudflare-dns.com/dns-query?")) {
@@ -152,7 +194,7 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     }
     assert.equal(
       Date.parse(variables.end) - Date.parse(variables.start),
-      23 * 3600000,
+      719 * 3600000,
     );
     assert.equal(
       Date.parse(variables.end),
@@ -162,6 +204,14 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   assert.equal(site.mail.hourly[0].hour, site.traffic[0].hour);
   assert.equal(site.mail.delivered, 5);
   assert.equal(site.mail.sent, 5);
+  assert.equal(site.mail.failed, 0);
+  assert.equal(site.ranges["7d"].mail.sent, 5);
+  assert.equal(site.ranges["30d"].mail.sent, 6);
+  assert.equal(site.ranges["30d"].mail.failed, 1);
+  assert.equal(site.ranges["7d"].traffic.length, 7);
+  assert.equal(site.ranges["7d"].traffic.at(-2).visits, 9);
+  assert.equal(site.ranges["7d"].traffic.at(-1).views, 10);
+  assert.equal(site.ranges["30d"].traffic.length, 30);
   assert.equal(
     site.mail.hourly.reduce((n, r) => n + r.count, 0),
     5,

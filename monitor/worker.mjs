@@ -1,5 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
-import { day, deliveries, update } from "./model.mjs";
+import { day, analytics, update } from "./model.mjs";
 
 const api = "https://api.cloudflare.com/client/v4";
 async function json(url, options = {}) {
@@ -62,7 +62,7 @@ async function metrics(headers, now, query, scope) {
   const timestamp = (t) => new Date(t).toISOString().replace(".000Z", "Z");
   const variables = {
     ...scope,
-    start: timestamp(boundary - day),
+    start: timestamp(boundary - 30 * day),
     end: timestamp(boundary - 3600000),
   };
   const data = await json(api + "/graphql", {
@@ -86,8 +86,16 @@ async function webAnalytics(headers, now, account, zones) {
       }) { dimensions { requestHost datetimeHour } sum { visits } count }
     } }
   }`;
-  const { accounts } = await metrics(headers, now, query, { account, hosts });
-  return accounts[0].rows;
+  // 12 hosts × 720 hours fits below the 10,000 row limit.
+  const rows = [];
+  for (let i = 0; i < hosts.length; i += 12) {
+    const { accounts } = await metrics(headers, now, query, {
+      account,
+      hosts: hosts.slice(i, i + 12),
+    });
+    rows.push(...accounts[0].rows);
+  }
+  return rows;
 }
 
 function trafficFor(name, rows) {
@@ -134,12 +142,12 @@ async function enrich(site, headers, id, now, traffic) {
       now,
       `query($zone:string!, $start:Time!, $end:Time!) {
         viewer { zones(filter:{zoneTag:$zone}) {
-          rows:emailSendingAdaptiveGroups(limit:1000,filter:{
+          rows:emailSendingAdaptiveGroups(limit:10000,filter:{
             datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"newEmail",isNDR:0,isLastEvent:1
           }) {
             dimensions { datetimeHour status } count
           }
-          routing:emailRoutingAdaptiveGroups(limit:1000,filter:{
+          routing:emailRoutingAdaptiveGroups(limit:10000,filter:{
             datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"newEmail",isNDR:0,isLastEvent:1
           }) {
             dimensions { datetimeHour status } count
@@ -149,13 +157,12 @@ async function enrich(site, headers, id, now, traffic) {
       { zone: id },
     )
       .then(({ zones }) => [...zones[0].rows, ...zones[0].routing])
-      .then((rows) => ({
-        ...deliveries(rows),
-        hourly: rows.map((r) => ({
+      .then((rows) =>
+        rows.map((r) => ({
+          ...r,
           hour: Date.parse(r.dimensions.datetimeHour) / 3600000,
-          count: r.count,
         })),
-      })),
+      ),
     expires: expiry(site.name),
   };
   site.unavailable = [];
@@ -169,6 +176,7 @@ async function enrich(site, headers, id, now, traffic) {
       }
     }),
   );
+  Object.assign(site, analytics(site.traffic, site.mail, now));
   site.synced = now;
 }
 async function snapshots(db) {
@@ -199,6 +207,7 @@ export async function collect(env) {
     previous.delete(id);
     const refresh =
       !site.synced ||
+      !site.ranges ||
       Math.floor(now / 3600000) !== Math.floor(site.synced / 3600000);
     if (refresh && !trafficByAccount.has(account?.id)) {
       trafficByAccount.set(

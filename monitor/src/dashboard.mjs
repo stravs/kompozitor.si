@@ -78,7 +78,9 @@ const pages = {
 };
 const title = (s) => s[0].toUpperCase() + s.slice(1);
 const preview = import.meta.env.DEV;
-let sites = [],
+let snapshots = [],
+  period = "24h",
+  sites = [],
   events = [],
   page = "overview",
   filter = "all",
@@ -144,8 +146,7 @@ function cards() {
     const rows = sites.flatMap((s) =>
       key === "mail" ? s.mail.hourly : s.traffic,
     );
-    return Array.from({ length: 24 }, (_, i) => {
-      const hour = Math.floor(sites[0].synced / 3600000) - 24 + i;
+    return hours(Math.floor(sites[0].synced / 3600000)).map((hour) => {
       return sum(rows.filter((r) => r.hour === hour).map((r) => r[metric]));
     });
   };
@@ -184,7 +185,7 @@ function cards() {
     />
   </svg>`;
   const bars = /* HTML */ `<svg
-    viewBox="0 0 96 40"
+    viewBox="0 0 ${4 * history.length} 40"
     preserveAspectRatio="none"
     class="h-10 w-[43%]"
     aria-hidden="true"
@@ -213,7 +214,7 @@ function cards() {
       "Visits",
       number(visits.length ? sum(visits) : null),
       spark(visits, "#8052fa", "traffic"),
-      "24h",
+      period,
     ],
     [
       Mail,
@@ -221,7 +222,7 @@ function cards() {
       "Emails sent",
       number(mail.length ? sum(mail) : null),
       spark(mail, "#3986ff", "mail"),
-      "24h",
+      period,
     ],
     [
       Timer,
@@ -244,7 +245,7 @@ function cards() {
             <span
               class="grid size-6 sm:size-8 shrink-0 place-items-center rounded-[10px] ${color}"
               >${icon(node, 19)}</span
-            >${label}${hint === "24h" ? '<span class="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">24h</span>' : ""}
+            >${label}${hint === period ? `<span class="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">${period}</span>` : ""}
           </div>
           <div class="mt-2 sm:mt-4 flex h-12 items-center justify-between">
             <span class="text-[25px] font-bold tracking-[-1.3px] sm:text-[36px]"
@@ -260,28 +261,41 @@ function cards() {
     )
     .join("")}</section>`;
 }
-const hours = () =>
-  Array.from(
-    { length: 24 },
-    (_, i) => Math.floor(Date.now() / 3600000) - 23 + i,
-  );
+function hours(end = Math.floor(Date.now() / 3600000) + 1) {
+  const count = period === "24h" ? 24 : parseInt(period);
+  const step = period === "24h" ? 1 : 24;
+  return Array.from({ length: count }, (_, i) => end - (count - i) * step);
+}
+function periodSite(site) {
+  if (period === "24h") return site;
+  const range = site.ranges?.[period] ?? { traffic: null, mail: null };
+  const bins = hours().map((hour) => ({ hour, total: 0, ok: 0, ms: 0 }));
+  for (const h of site.hours) {
+    const bin = bins[Math.floor((h.hour - bins[0].hour) / 24)];
+    if (!bin) continue;
+    bin.total += h.total;
+    bin.ok += h.ok;
+    bin.ms += h.ms || 0;
+  }
+  return { ...site, ...range, hours: bins.filter((b) => b.total) };
+}
 function uptime(s) {
   return /* HTML */ `<div class="flex h-[23px] w-[123px] gap-[2px]">
     ${hours()
-      .map((hour) => {
+      .map((hour, i, bins) => {
         const h = s.hours.find((r) => r.hour === hour);
-        return `<span title="${date(hour * 3600000)} · ${h ? h.ok + " of " + h.total + " checks passed" : "No data"}" class="flex-1 rounded-[2px] ${!h ? "bg-slate-200" : h.ok === h.total ? "bg-[#36c293]" : h.hour === Math.floor(s.checked / 3600000) && !s.online ? "bg-red-500" : "bg-amber-400"}"></span>`;
+        return `<span title="${date(hour * 3600000)} · ${h ? h.ok + " of " + h.total + " checks passed" : "No data"}" class="flex-1 rounded-[2px] ${!h ? "bg-slate-200" : h.ok === h.total ? "bg-[#36c293]" : i === bins.length - 1 && !s.online ? "bg-red-500" : "bg-amber-400"}"></span>`;
       })
       .join("")}
   </div>`;
 }
-const columns = [
+const columns = () => [
   ["Website", (s) => s.name],
   ["Status", status],
-  ["Uptime", "24h"],
+  ["Uptime", period],
   ["Response", (s) => s.ms],
-  ["Visits", siteVisits, "24h"],
-  ["Emails sent", sent, "24h"],
+  ["Visits", siteVisits, period],
+  ["Emails sent", sent, period],
   ["Domain expires", days],
 ];
 function table() {
@@ -324,7 +338,12 @@ function table() {
           class="max-md:hidden border-y border-[#e9ebf1] bg-[#f9fafc] text-[13px] font-semibold text-[#626a7e]"
         >
           <tr>
-            ${columns.map(([label, fn, hint]) => `<th class="px-3 py-3 font-semibold first:pl-6">${typeof fn === "function" ? `<button data-sort="${label}" class="flex items-center gap-1.5 hover:text-violet-600">${label} ${hint ? `<span class="font-medium text-slate-400">${hint}</span>` : ""}${sort === label ? icon(ChevronDown, 14, direction === 1 ? "rotate-180" : "") : label === "Website" ? icon(ArrowUpDown, 13) : ""}</button>` : label + ' <span class="font-medium text-slate-400">24h</span>'}</th>`).join("")}
+            ${columns()
+              .map(
+                ([label, fn, hint]) =>
+                  `<th class="px-3 py-3 font-semibold first:pl-6">${typeof fn === "function" ? `<button data-sort="${label}" class="flex items-center gap-1.5 hover:text-violet-600">${label} ${hint ? `<span class="font-medium text-slate-400">${hint}</span>` : ""}${sort === label ? icon(ChevronDown, 14, direction === 1 ? "rotate-180" : "") : label === "Website" ? icon(ArrowUpDown, 13) : ""}</button>` : label + ` <span class="font-medium text-slate-400">${period}</span>`}</th>`,
+              )
+              .join("")}
             <th></th>
           </tr>
         </thead>
@@ -339,7 +358,7 @@ function rows() {
       (filter === "all" || filter === status(s)) &&
       s.name.includes(search.toLowerCase().trim()),
   );
-  const fn = columns.find((c) => c[0] === sort)?.[1];
+  const fn = columns().find((c) => c[0] === sort)?.[1];
   if (fn)
     list.sort(
       (a, b) =>
@@ -361,11 +380,13 @@ function rows() {
             <td>${uptime(s)}</td>
             <td>${s.ms == null ? "—" : s.ms + " ms"}</td>
             <td>
-              <small class="block text-slate-500 md:hidden">Visits · 24h</small
+              <small class="block text-slate-500 md:hidden"
+                >Visits · ${period}</small
               >${number(siteVisits(s))}
             </td>
             <td>
-              <small class="block text-slate-500 md:hidden">Emails · 24h</small
+              <small class="block text-slate-500 md:hidden"
+                >Emails · ${period}</small
               >${number(sent(s))}
             </td>
             <td>
@@ -450,11 +471,11 @@ function details(s) {
     "Last checked": date(s.checked),
     "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason),
     "Domain expiration": s.expires ? date(s.expires) : "Unavailable",
-    "Visits · 24h": number(siteVisits(s)),
-    "Page views · 24h": number(
+    [`Visits · ${period}`]: number(siteVisits(s)),
+    [`Page views · ${period}`]: number(
       s.traffic ? sum(s.traffic.map((t) => t.views)) : null,
     ),
-    "Sent / delivered / failed · 24h": !s.mail
+    [`Sent / delivered / failed · ${period}`]: !s.mail
       ? "Unavailable"
       : sent(s) == null
         ? "—"
@@ -494,6 +515,16 @@ function render() {
   page = Object.hasOwn(pages, location.hash.slice(1))
     ? location.hash.slice(1)
     : "overview";
+  sites = snapshots.map(periodSite);
+  $("#period").classList.toggle("hidden", page === "incidents");
+  $("#period")
+    .querySelectorAll("button")
+    .forEach((button) =>
+      button.setAttribute(
+        "aria-pressed",
+        String(button.textContent === period),
+      ),
+    );
   $("h1").textContent = title(page);
   events = sites
     .flatMap((site) => site.incidents.map((i) => ({ ...i, site })))
@@ -557,13 +588,14 @@ $("#profile").onclick = () =>
     /* HTML */ `<p class="text-sm leading-6">
       ${preview ? "Preview with illustrative data." : "Read-only monitoring via Cloudflare Access."}
       HTTPS checks run every five minutes. Traffic and email data cover the last
-      24 complete hours. Cloudflare Web Analytics counts visits and page views
-      for the root and www hostnames, excluding detected bots. Visits are not
-      unique people. Email counts include new outbound mail from Cloudflare
-      Email Sending and Email Routing, not forwards or replies. A dash means no
-      detected mail setup or missing data. Uptime bars show hourly results:
-      green for all checks passed, amber for failures, red for an active outage
-      and gray for missing data.
+      24 hours, 7 days or 30 days, ending at the last complete hour. Cloudflare
+      Web Analytics counts visits and page views for the root and www hostnames,
+      excluding detected bots. Visits are not unique people. Email counts
+      include new outbound mail from Cloudflare Email Sending and Email Routing,
+      not forwards or replies. A dash means no detected mail setup or missing
+      data. Uptime bars show hourly results for 24h and daily results for longer
+      periods: green for all checks passed, amber for failures, red for an
+      active outage and gray for missing data.
     </p>`,
   );
 $("#bell").onclick = () =>
@@ -577,12 +609,12 @@ async function load() {
   refresh.innerHTML = icon(RefreshCw, 16, "animate-spin") + "Refreshing";
   try {
     if (preview) {
-      sites = (await import("./demo.mjs")).demo();
+      snapshots = (await import("./demo.mjs")).demo();
       await new Promise((r) => setTimeout(r, 250));
     } else {
       const response = await fetch("/api/sites", { cache: "no-store" });
       if (!response.ok) throw Error();
-      sites = await response.json();
+      snapshots = await response.json();
     }
     render();
   } catch (err) {
@@ -600,6 +632,11 @@ $("#notice").className =
 $("#mode").textContent = preview
   ? "Preview · Sample data"
   : "Read-only · Cloudflare";
+$("#period").onclick = (e) => {
+  if (!e.target.matches("button")) return;
+  period = e.target.textContent;
+  render();
+};
 refresh.onclick = load;
 window.onhashchange = () => {
   filter = "all";

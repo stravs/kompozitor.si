@@ -1,4 +1,4 @@
-import { day } from "../model.mjs";
+import { analytics, day } from "../model.mjs";
 export function demo() {
   const now = Date.now() - 120000;
   const visits = [
@@ -26,6 +26,15 @@ export function demo() {
       };
     });
   }
+  function history(weights, total) {
+    return Array.from({ length: 30 }, (_, i) => {
+      const factor = i === 29 ? 1 : 0.6 + ((i * 7) % 13) / 16;
+      return series(weights, Math.round(total * factor)).map((row) => ({
+        ...row,
+        hour: row.hour - (29 - i) * 24,
+      }));
+    }).flat();
+  }
   return [
     ["arborbled.si", 420, 12, 145, 182],
     ["nature-nook.si", 210, 0, 230, 246],
@@ -38,24 +47,30 @@ export function demo() {
     online: !!ms,
     ms,
     expires: now + days * day,
-    traffic: series(visits, total).map(({ hour, count }) => ({
-      hour,
-      visits: count,
-      views: count * 2,
-    })),
     mailEnabled: index !== 1,
-    mail: { sent, delivered: sent, failed: 0, hourly: series(mails, sent) },
-    hours: Array.from({ length: 24 }, (_, i) => ({
-      hour: Math.floor(now / 3600000) - 23 + i,
+    ...analytics(
+      history(visits, total).map(({ hour, count }) => ({
+        hour,
+        visits: count,
+        views: count * 2,
+      })),
+      history(mails, sent).map((row) => ({
+        ...row,
+        dimensions: { status: "delivered" },
+      })),
+      now,
+    ),
+    hours: Array.from({ length: 720 }, (_, i) => ({
+      hour: Math.floor(now / 3600000) - 719 + i,
       total: 12,
       ms: ms
         ? 12 *
           [
             115, 150, 108, 205, 163, 125, 155, 178, 142, 123, 208, 177, 150,
             178, 134, 116, 177, 211, 167, 140, 159, 182, 144, 187,
-          ][i]
+          ][i % 24]
         : 0,
-      ok: index === 3 && i === 23 ? 8 : index === 1 && i === 9 ? 10 : 12,
+      ok: index === 3 && i === 719 ? 8 : index === 1 && i === 705 ? 10 : 12,
     })),
     incidents:
       index === 3
