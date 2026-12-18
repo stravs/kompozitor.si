@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { notify } from "../monitor/alerts.mjs";
 import { update, deliveries, analytics, day } from "../monitor/model.mjs";
 
 test("outages open once, resolve, and leave domain warnings active", () => {
@@ -43,6 +44,73 @@ test("uptime retains 30 days of observed checks without inventing missing hours"
     [1, 48, 720],
   );
 });
+test("email alerts ignore a transient outage and retry a failed send without duplicate recovery", async (t) => {
+  const site = { name: "example.si", incidents: [] };
+  const inbox = [];
+  let reject = true;
+  const env = {
+    ALERT_RECIPIENT: "owner@example.com",
+    EMAIL: {
+      send: async (message) => {
+        if (reject) throw new Error("temporary");
+        inbox.push(message);
+      },
+    },
+  };
+  const log = t.mock.method(console, "error", () => {});
+  const now = Date.now();
+  for (const [i, online] of [
+    true,
+    false,
+    true,
+    false,
+    false,
+    false,
+    true,
+    true,
+  ].entries()) {
+    update(
+      site,
+      { online, ms: 100, reason: online ? null : "HTTP 502" },
+      now + i * 300000,
+    );
+    await notify(site, env);
+    if (i === 4) reject = false;
+  }
+  assert.equal(log.mock.callCount(), 1);
+  assert.equal(inbox.length, 2);
+  assert.match(inbox[0].text, /Last successful check: .* UTC/);
+  assert.match(inbox[1].text, /15 minutes/);
+});
+
+test("email alerts send once per renewal threshold and per delivery incident", async () => {
+  const inbox = [];
+  const env = {
+    ALERT_RECIPIENT: "owner@example.com",
+    EMAIL: { send: async (msg) => inbox.push(msg) },
+  };
+  const site = {
+    name: "example.si",
+    incidents: [],
+    expires: Date.now() + 31 * day,
+  };
+  for (const days of [31, 30, 30, 29, 14, 13, 7, 6, 1, 1]) {
+    site.mail = { failed: days === 30 || days === 13 ? 1 : 0 };
+    update(site, { online: true, ms: 80 }, site.expires - days * day);
+    await notify(site, env);
+  }
+  assert.deepEqual(
+    inbox
+      .filter((m) => m.subject.startsWith("Domain"))
+      .map((m) => Number(m.subject.match(/\d+/)[0])),
+    [30, 14, 7, 1],
+  );
+  assert.equal(
+    inbox.filter((m) => m.subject.startsWith("Email delivery")).length,
+    2,
+  );
+});
+
 test("failed deliveries stay distinct from delivered messages", () => {
   const groups = ["delivered", "deliveryFailed", "spamRejection"].map(
     (status) => ({ dimensions: { status }, count: 2 }),
@@ -79,6 +147,7 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     },
   };
   const queries = [];
+  const inbox = [];
   let hasMessages = true,
     mxHost = null;
   let attempts = 0,
@@ -87,6 +156,8 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   const env = {
     DB,
     CF_READ_TOKEN: "readonly",
+    ALERT_RECIPIENT: "owner@example.com",
+    EMAIL: { send: async (message) => inbox.push(message) },
     TELEGRAM_TOKEN: "test",
     TELEGRAM_CHAT_ID: "test",
   };
@@ -178,9 +249,20 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       return Response.json({ ok: ++attempts > 1 });
     throw Error("unexpected URL");
   });
-  for (let i = 0; i < 3; i++) await collect(env);
+  await collect(env);
+  assert.equal(inbox.length, 0);
+  await collect(env);
+  assert.equal(inbox.length, 1);
+  assert.match(inbox[0].subject, /Website offline.*example.si/);
+  assert.match(inbox[0].text, /HTTP 503/);
+  assert.equal(inbox[0].to, "owner@example.com");
+  await collect(env);
+  assert.equal(inbox.length, 1);
   online = true;
   await collect(env);
+  await collect(env);
+  assert.equal(inbox.length, 2);
+  assert.match(inbox[1].subject, /Website recovered/);
   const site = JSON.parse(
     db.prepare("SELECT snapshot FROM sites").get().snapshot,
   );

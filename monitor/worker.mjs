@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { notify } from "./alerts.mjs";
 import { day, analytics, update } from "./model.mjs";
 
 const api = "https://api.cloudflare.com/client/v4";
@@ -267,6 +268,7 @@ export async function collect(env) {
       }
     }
     update(site, check, now);
+    await notify(site, env);
     const pending = site.incidents.filter((i) => !i.end && !i.notified);
     if (pending.length && env.TELEGRAM_TOKEN && env.TELEGRAM_CHAT_ID) {
       try {

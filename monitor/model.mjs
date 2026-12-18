@@ -52,6 +52,8 @@ export function analytics(traffic, messages, now) {
 }
 
 export function update(site, check, now) {
+  site.failedChecks = check.online ? 0 : (site.failedChecks ?? 0) + 1;
+  if (check.online) site.lastOnline = now;
   Object.assign(site, check, { checked: now });
   const hour = Math.floor(now / 3600000);
   site.hours = (site.hours ?? []).filter((h) => h.hour > hour - 30 * 24);
