@@ -35,6 +35,7 @@ function demoSearch(name, index, now) {
     const top = (labels) =>
       labels.map((key, i) => ({
         keys: [key],
+        position: current.position * [0.28, 0.63, 1.15, 1.8, 2.4][i],
         clicks: Math.round(current.clicks * [0.41, 0.26, 0.15, 0.08, 0.04][i]),
       }));
     report[days] = {

@@ -552,14 +552,24 @@ function googleSearch(report) {
       ? "Sync failed. Check property access."
       : "No Search Console data yet.";
   const { ai, queries, pages } = report[searchDays];
-  function top(label, rows, color) {
+  function top(label, rows, color, showPosition = false) {
     const max = Math.max(1, ...rows.map((row) => row.clicks));
-    return `<div class="min-w-0"><h3 class="mb-4 font-semibold">${label} by clicks</h3>
+    const columns = showPosition
+      ? "grid grid-cols-[1fr_5.25rem_3rem] items-baseline gap-2"
+      : "grid grid-cols-[1fr_3rem] items-baseline gap-2";
+    return `<div class="min-w-0"><div class="${columns} mb-4 text-right text-xs text-slate-500">
+      <h3 class="text-left text-sm font-semibold text-slate-900">${label}</h3>
+      ${showPosition ? "<span>Avg. position</span>" : ""}<span>Clicks</span>
+    </div>
       ${
         rows
           .map(
-            ({ keys, clicks }) => `<div class="mt-3">
-        <div class="mb-1 flex justify-between gap-3"><span class="truncate" title="${escape(keys[0])}">${escape(keys[0])}</span><strong>${number(clicks)}</strong></div>
+            ({ keys, clicks, position }) => `<div class="mt-3">
+        <div class="${columns} mb-1 text-right tabular-nums">
+          <span class="truncate text-left" title="${escape(keys[0])}">${escape(keys[0])}</span>
+          ${showPosition ? `<span>${value("position", position)}</span>` : ""}
+          <strong>${number(clicks)}</strong>
+        </div>
         <div class="h-1.5 rounded-full bg-slate-100"><div class="h-full rounded-full ${color}" style="width:${(100 * clicks) / max}%"></div></div>
       </div>`,
           )
@@ -576,7 +586,7 @@ function googleSearch(report) {
       <span class="${muted}">Included in totals. A dash means unavailable.</span>
     </div>
     <div class="mt-6 grid gap-6 md:grid-cols-2 md:gap-10">
-      ${top("Top queries", queries, "bg-violet-500")}
+      ${top("Top queries", queries, "bg-violet-500", true)}
       ${top("Top pages", pages, "bg-teal-500")}
     </div>`;
 }
