@@ -1,0 +1,80 @@
+import { day } from "../model.mjs";
+export function demo() {
+  const now = Date.now() - 120000;
+  const visitors = [
+    6, 10, 8, 7, 12, 10, 15, 12, 9, 10, 8, 14, 16, 12, 15, 20, 16, 13, 16, 12,
+    15, 19, 17, 21, 16, 18, 24, 21, 22, 27,
+  ];
+  const mails = [
+    1, 0, 1, 2, 1, 0, 2, 3, 1, 1, 2, 1, 3, 4, 1, 0, 1, 3, 2, 1, 2, 1, 3, 2, 1,
+    2, 3, 2, 4, 3,
+  ];
+  function series(weights, total) {
+    weights = weights.slice(-24);
+    let sum = 0,
+      last = 0;
+    return weights.map((w, i) => {
+      sum += w;
+      const target = Math.round(
+        (sum * total) / weights.reduce((a, b) => a + b),
+      );
+      const count = target - last;
+      last = target;
+      return {
+        hour: Math.floor(now / 3600000) - 24 + i,
+        count,
+      };
+    });
+  }
+  return [
+    ["arborbled.si", 420, 12, 145, 182],
+    ["nature-nook.si", 210, 8, 230, 246],
+    ["bton.si", 850, 24, 90, 134],
+    ["roseinwinter.com", 340, 6, 14, null],
+  ].map(([name, total, sent, days, ms], index) => ({
+    name,
+    checked: now,
+    synced: now,
+    online: !!ms,
+    ms,
+    expires: now + days * day,
+    traffic: series(visitors, total).map(({ hour, count }) => ({
+      hour,
+      visitors: count,
+      views: count * 2,
+    })),
+    mail: { sent, delivered: sent, failed: 0, hourly: series(mails, sent) },
+    hours: Array.from({ length: 24 }, (_, i) => ({
+      hour: Math.floor(now / 3600000) - 23 + i,
+      total: 12,
+      ms: ms
+        ? 12 *
+          [
+            115, 150, 108, 205, 163, 125, 155, 178, 142, 123, 208, 177, 150,
+            178, 134, 116, 177, 211, 167, 140, 159, 182, 144, 187,
+          ][i]
+        : 0,
+      ok: index === 3 && i === 23 ? 8 : index === 1 && i === 9 ? 10 : 12,
+    })),
+    incidents:
+      index === 3
+        ? [
+            { kind: "offline", reason: "HTTP 503", start: now - 16 * 60000 },
+            {
+              kind: "domain",
+              reason: "Domain renewal due",
+              start: now - 2 * 3600000,
+            },
+          ]
+        : index === 1
+          ? [
+              {
+                kind: "offline",
+                reason: "HTTP 502",
+                start: now - 14 * 3600000,
+                end: now - 14 * 3600000 + 600000,
+              },
+            ]
+          : [],
+  }));
+}

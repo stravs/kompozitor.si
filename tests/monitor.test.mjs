@@ -1,0 +1,133 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { update, deliveries, day } from "../monitor/model.mjs";
+
+test("outages open once, resolve, and leave domain warnings active", () => {
+  const now = Date.now();
+  const site = { name: "example.si", expires: now + 14 * day, incidents: [] };
+  update(site, { online: false, reason: "HTTP 503" }, now);
+  update(site, { online: false, reason: "HTTP 502" }, now + 300000);
+  assert.equal(site.incidents.length, 2);
+  update(site, { online: true }, now + 600000);
+  assert.deepEqual(
+    site.incidents.filter((i) => !i.end).map((i) => i.kind),
+    ["domain"],
+  );
+  assert.equal(
+    site.incidents.find((i) => i.kind === "offline").end,
+    now + 600000,
+  );
+});
+test("failed deliveries stay distinct from delivered messages", () => {
+  const groups = ["delivered", "deliveryFailed", "spamRejection"].map(
+    (status) => ({ dimensions: { status }, count: 2 }),
+  );
+  assert.deepEqual(deliveries(groups), { sent: 6, failed: 4, delivered: 2 });
+});
+
+import worker, { collect } from "../monitor/worker.mjs";
+import { DatabaseSync } from "node:sqlite";
+import { readFileSync } from "node:fs";
+
+test("unauthenticated requests cannot read sites or assets", async () => {
+  for (const path of ["/", "/api/sites"]) {
+    const res = await worker.fetch(
+      new Request("https://monitor.example" + path),
+      {},
+    );
+    assert.equal(res.status, 403);
+  }
+});
+test("scheduled collection stores zone data, retries failed alerts and deduplicates successful ones", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(
+    readFileSync(new URL("../monitor/schema.sql", import.meta.url), "utf8"),
+  );
+  const DB = {
+    prepare(sql) {
+      const stmt = db.prepare(sql);
+      return {
+        all: () => ({ results: stmt.all() }),
+        bind: (...args) => ({ run: () => stmt.run(...args) }),
+      };
+    },
+  };
+  const queries = [];
+  let attempts = 0,
+    online = false;
+  const env = {
+    DB,
+    CF_READ_TOKEN: "readonly",
+    TELEGRAM_TOKEN: "test",
+    TELEGRAM_CHAT_ID: "test",
+  };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.startsWith("https://api.cloudflare.com/")) {
+      assert.equal(options.headers.Authorization, "Bearer readonly");
+      if (url.includes("/zones?"))
+        return Response.json({
+          success: true,
+          result: [{ id: "123", name: "example.si" }],
+          result_info: { total_pages: 1 },
+        });
+      const { query, variables } = JSON.parse(options.body);
+      queries.push({ query, variables });
+      const rows = options.body.includes("emailSending")
+        ? [
+            {
+              dimensions: {
+                status: "delivered",
+                datetimeHour: variables.start,
+              },
+              count: 3,
+            },
+          ]
+        : [
+            {
+              dimensions: { datetime: variables.start },
+              uniq: { uniques: 4 },
+              sum: { pageViews: 10 },
+            },
+          ];
+      return Response.json({ data: { viewer: { zones: [{ rows }] } } });
+    }
+    if (url === "https://example.si/")
+      return new Response(null, { status: online ? 200 : 503 });
+    if (url === "https://rdap.register.si/domain/example.si")
+      return Response.json({
+        events: [{ eventAction: "expiration", eventDate: "2099-12-01" }],
+      });
+    if (url.startsWith("https://api.telegram.org/"))
+      return Response.json({ ok: ++attempts > 1 });
+    throw Error("unexpected URL");
+  });
+  for (let i = 0; i < 3; i++) await collect(env);
+  online = true;
+  await collect(env);
+  const site = JSON.parse(
+    db.prepare("SELECT snapshot FROM sites").get().snapshot,
+  );
+  assert.deepEqual(site.unavailable, []);
+  assert.equal(queries.length, 2);
+  for (const { query, variables } of queries) {
+    assert.match(
+      query,
+      /httpRequests1hGroups|emailSendingAdaptiveGroups.*datetimeHour/,
+    );
+    assert.equal(
+      Date.parse(variables.end) - Date.parse(variables.start),
+      23 * 3600000,
+    );
+    assert.equal(
+      Date.parse(variables.end),
+      Math.floor(Date.now() / 3600000) * 3600000 - 3600000,
+    );
+  }
+  assert.equal(site.mail.hourly[0].hour, site.traffic[0].hour);
+  assert.equal(site.mail.delivered, 3);
+  assert.equal(site.traffic[0].visitors, 4);
+  assert.equal(site.incidents.length, 1);
+  assert.ok(site.incidents[0].end);
+  assert.equal(attempts, 2);
+});

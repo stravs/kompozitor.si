@@ -1,0 +1,25 @@
+# Kompozitor Monitor
+
+From the repository root, run `npm run monitor -- --host` for a development preview with sample data. `npm run monitor:build` builds the separate production app. The public website uses neither this Worker nor this database. Run `node --test tests/monitor.test.mjs` for offline tests.
+
+## Production setup
+
+Create a Cloudflare Access self-hosted application for the entire `monitor.kompozitor.si` hostname. Restrict its policy to the operator. Record its application audience and the team issuer URL (`https://TEAM.cloudflareaccess.com`, no trailing slash). Assets and API requests require a signed Access JWT. The production dashboard never falls back to demo data.
+
+Create D1 with `npx wrangler d1 create kompozitor-monitor`. Replace the placeholder database ID in `monitor/wrangler.jsonc`. From the repository root:
+
+```sh
+npx wrangler d1 execute kompozitor-monitor --remote --file monitor/schema.sql -c monitor/wrangler.jsonc
+npm run monitor:build
+npx wrangler deploy --dry-run -c monitor/wrangler.jsonc
+```
+
+Configure Worker secrets `ACCESS_ISSUER`, `ACCESS_AUD`, and `CF_READ_TOKEN`. Scope the token to the intended sites with Zone Read and Analytics Read. Verify access to both GraphQL datasets on the account. To enable incident notifications, also configure `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`. Use the Workers dashboard or `npx wrangler secret put NAME -c monitor/wrangler.jsonc`. Never commit secret values. Deploy only the monitor with `npx wrangler deploy -c monitor/wrangler.jsonc`. Missing Access settings deny all requests. Verify an unauthenticated browser cannot see the dashboard and check the first scheduled run before relying on alerts.
+
+## Interpretation and limits
+
+Every five minutes the Worker discovers active zones visible to the token and checks their HTTPS apex, following redirects. A non-2xx final response or a ten-second timeout opens an incident. This assumes one public website per zone. Removing a zone from the token's scope removes its snapshot after successful discovery. The dashboard reloads stored results; Refresh does not trigger a probe. Checks older than 15 minutes are marked stale.
+
+Hourly collection reads Register.si RDAP for .si and uses rdap.org for other registries. Renewal warnings start at 30 days. Analytics cover 24 completed UTC hours. Visitors sum hourly unique IPs, not distinct people across the month. Cloudflare Email Sending counts are per sending zone; shared sender domains and Email Routing alone cannot attribute messages to individual websites. Missing provider data is not counted as zero. Check provider permissions and plan retention if a source is unavailable.
+
+Alerts fire once per open condition, not per failed check or email. Resolved incidents remain for 30 days. Use an independent uptime service for Cloudflare outages or missed Cron runs. The scheduled job is designed for a small portfolio; check Worker subrequest limits as it grows.

@@ -1,0 +1,33 @@
+---
+import '@fontsource-variable/instrument-sans';
+import '../tailwind.css';
+import Logo from '../../../src/components/Logo.astro';
+import mark from '../../../public/kompozitor-mark.svg?url';
+---
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="robots" content="noindex,nofollow"/>
+<link rel="icon" href={mark} type="image/svg+xml"/>
+<title>Kompozitor Monitor</title>
+</head>
+<body class="min-h-screen bg-[#f7f8fb] text-[#191c2c] antialiased [font-family:'Instrument_Sans_Variable',sans-serif] [&_button]:cursor-pointer [&_button]:transition-colors [&_svg]:shrink-0">
+<header class="border-b border-slate-200 bg-white">
+<div class="mx-auto flex max-w-[1250px] flex-wrap items-center justify-between px-4 sm:px-8">
+<a href="#overview" class="flex h-[74px] items-center gap-2 text-[17px] font-medium tracking-tight text-slate-500 sm:text-[19px] [&_img]:h-auto [&_img]:w-28 sm:[&_img]:w-36"><Logo />Monitor</a>
+<nav class="order-last flex h-12 w-full justify-center gap-6 sm:gap-9 md:order-none md:h-[74px] md:w-auto" aria-label="Main"></nav>
+<div class="flex items-center gap-4 sm:gap-5"><button id="bell" class="relative rounded-md p-1.5 hover:bg-slate-100" aria-label="Notifications"></button><span class="h-6 border-l border-slate-200"></span><button id="profile" class="size-9 rounded-full bg-[#ece8ff] text-sm font-bold text-violet-700 hover:bg-violet-200" aria-label="Monitor information">AS</button></div>
+</div></header>
+<main class="mx-auto max-w-[1250px] px-4 py-8 sm:px-8 sm:py-10">
+<div class="mb-6 flex flex-wrap items-center justify-between gap-3"><h1 class="text-[32px] font-bold tracking-[-1.2px]">Overview</h1><div class="flex items-center gap-4 text-sm"><span id="time" class="text-slate-500"></span><button id="refresh" class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-semibold shadow-xs hover:bg-slate-50">Refresh</button></div></div>
+<div role="status" id="notice"></div>
+<div id="content" class="grid min-w-0 gap-6">Loading websites…</div>
+<footer class="mt-7 flex justify-between text-xs font-medium text-slate-500"><span>Kompozitor Monitor</span><span id="mode"></span></footer>
+</main>
+<dialog class="m-auto w-[94vw] max-w-lg rounded-2xl bg-white p-6 text-inherit shadow-2xl backdrop:bg-slate-950/30"></dialog>
+<script>
+import '../dashboard.mjs'
+</script>
+</body></html>
