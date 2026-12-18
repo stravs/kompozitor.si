@@ -133,7 +133,7 @@ test("failed deliveries stay distinct from delivered messages", () => {
 
 import worker, { collect, dashboardSites } from "../monitor/worker.mjs";
 
-test("dashboard reads unsampled 24h and 7d traffic without writing history", async (t) => {
+test("dashboard reads live visits and all unsampled mail periods without writing history", async (t) => {
   const hour = 3600000;
   t.mock.method(Date, "now", () => 1000 * hour + 123);
   const stored = {
@@ -168,6 +168,24 @@ test("dashboard reads unsampled 24h and 7d traffic without writing history", asy
     assert.match(query, /datetimeHour_leq:\$hour/);
     assert.equal(Date.parse(variables.hour), 999 * hour);
     const hours = 1000 - Date.parse(variables.start) / hour;
+    if (query.includes("emailSending")) {
+      assert.equal(variables.zone, "zone");
+      assert.ok([24, 168, 720].includes(hours));
+      const message = (age, count, status) => ({
+        dimensions: {
+          datetimeHour: new Date((1000 - age) * hour).toISOString(),
+          sampleInterval: sampled && hours === 720 ? 10 : 1,
+          status,
+        },
+        count,
+      });
+      const rows = [message(24, 2, "delivered")];
+      if (hours === 720) rows.push(message(720, 1, "deliveryFailed"));
+      const routing = hours >= 168 ? [message(168, 3, "delivered")] : [];
+      return Response.json({
+        data: { viewer: { zones: [{ rows, routing }] } },
+      });
+    }
     assert.ok([24, 168].includes(hours));
     const rows = [variables.start, variables.hour].map((datetimeHour) => ({
       dimensions: { datetimeHour, requestHost: "www.example.si" },
@@ -186,11 +204,19 @@ test("dashboard reads unsampled 24h and 7d traffic without writing history", asy
   assert.equal(site.ranges["7d"].traffic[0].hour, 832);
   assert.equal(site.ranges["7d"].traffic.at(-1).visits, 3);
   assert.equal(site.ranges["30d"].traffic, null);
-  assert.equal(site.mail, null);
+  assert.equal(site.mail.sent, 2);
+  assert.equal(site.mail.hourly[0].count, 2);
+  assert.equal(site.ranges["7d"].mail.delivered, 5);
+  assert.equal(site.ranges["7d"].mail.hourly[0].count, 3);
+  assert.equal(site.ranges["30d"].mail.failed, 1);
+  assert.equal(site.ranges["30d"].mail.sent, 6);
+  assert.equal(site.ranges["30d"].coverage.mail, 0);
   sampled = true;
   const [partial] = await dashboardSites(env);
   assert.equal(partial.ranges["7d"].traffic, null);
   assert.equal(partial.traffic.length, 24);
+  assert.equal(partial.ranges["30d"].mail, null);
+  assert.equal(partial.ranges["7d"].mail.sent, 5);
   stored.ranges["7d"].traffic = [{ hour: 831, visits: 20, views: 42 }];
   const [fallback] = await dashboardSites(env);
   assert.deepEqual(fallback.ranges["7d"].traffic, stored.ranges["7d"].traffic);

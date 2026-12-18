@@ -157,11 +157,69 @@ function trafficSeries(name, rows, hour, hours) {
   return bins;
 }
 
-// Live traffic is response-only. It never seeds hourly history or 30-day totals.
-export async function dashboardSites(env) {
-  const sites = [...(await snapshots(env.DB)).values()].map(
-    ({ history, ...site }) => site,
+async function mailEvents(headers, zone, hour, hours = 1) {
+  const scope = { zone };
+  if (hours > 1)
+    scope.start = new Date((hour + 1 - hours) * hourMs)
+      .toISOString()
+      .replace(".000Z", "Z");
+  const time =
+    hours > 1
+      ? "datetimeHour_geq:$start, datetimeHour_leq:$hour"
+      : "datetimeHour:$hour";
+  const { zones } = await metrics(
+    headers,
+    hour,
+    `query($zone:string!, $hour:Time!${hours > 1 ? ", $start:Time!" : ""}) {
+      viewer { zones(filter:{zoneTag:$zone}) {
+        rows:emailSendingAdaptiveGroups(limit:10000,filter:{
+          ${time},eventType_in:["newEmail","newEmailSending"],isNDR:0,isLastEvent:1
+        }) { dimensions { datetimeHour status sampleInterval } count }
+        routing:emailRoutingAdaptiveGroups(limit:10000,filter:{
+          ${time},eventType:"newEmail",isNDR:0,isLastEvent:1
+        }) { dimensions { datetimeHour status sampleInterval } count }
+      } }
+    }`,
+    scope,
   );
+  const { rows, routing } = zones[0];
+  verify(rows, hour, (r) => r.dimensions.sampleInterval, hours);
+  verify(routing, hour, (r) => r.dimensions.sampleInterval, hours);
+  return [...rows, ...routing];
+}
+
+async function liveMail(site, headers, zone, hour) {
+  // Reuse a verified longer window. If sampled, try the shorter window separately.
+  let events;
+  for (const [hours, range] of [
+    [720, site.ranges["30d"]],
+    [168, site.ranges["7d"]],
+    [24, site],
+  ]) {
+    events ??= await mailEvents(headers, zone, hour, hours).catch(() => null);
+    if (!events) continue;
+    const start = hour + 1 - hours;
+    const step = hours === 24 ? 1 : 24;
+    const hourly = Array.from({ length: hours / step }, (_, i) => ({
+      hour: start + i * step,
+      count: 0,
+    }));
+    events = events.filter(
+      (row) => Date.parse(row.dimensions.datetimeHour) >= start * hourMs,
+    );
+    for (const row of events) {
+      const offset = Date.parse(row.dimensions.datetimeHour) / hourMs - start;
+      hourly[Math.floor(offset / step)].count += row.count;
+    }
+    range.mail = { ...deliveries(events), hourly };
+    range.liveMail = true;
+  }
+}
+
+// Live results are response-only and never seed hourly history.
+export async function dashboardSites(env) {
+  const entries = [...(await snapshots(env.DB)).entries()];
+  const sites = entries.map(([, { history, ...site }]) => site);
   if (!sites.length) return sites;
   const headers = {
     Authorization: `Bearer ${env.CF_READ_TOKEN}`,
@@ -177,8 +235,11 @@ export async function dashboardSites(env) {
     grouped.get(account.id).push({ name: site.name, account, site });
   }
   const hour = Math.floor(Date.now() / hourMs) - 1;
-  await Promise.all(
-    [...grouped].flatMap(([id, group]) =>
+  await Promise.all([
+    ...sites.map((site, i) =>
+      site.parent ? null : liveMail(site, headers, entries[i][0], hour),
+    ),
+    ...[...grouped].flatMap(([id, group]) =>
       [24, 168].map(async (hours) => {
         const rows = await webAnalytics(headers, hour, id, group, hours).catch(
           () => null,
@@ -200,7 +261,7 @@ export async function dashboardSites(env) {
         }
       }),
     ),
-  );
+  ]);
   return sites;
 }
 
@@ -235,30 +296,7 @@ async function enrich(site, headers, id, now, traffic, hour) {
         // Mail belongs to the zone; a subdomain shows none.
         mail: site.parent
           ? { sent: 0, failed: 0, delivered: 0 }
-          : metrics(
-              headers,
-              hour,
-              `query($zone:string!, $hour:Time!) {
-        viewer { zones(filter:{zoneTag:$zone}) {
-          rows:emailSendingAdaptiveGroups(limit:10000,filter:{
-            datetimeHour:$hour,eventType_in:["newEmail","newEmailSending"],isNDR:0,isLastEvent:1
-          }) {
-            dimensions { datetimeHour status sampleInterval } count
-          }
-          routing:emailRoutingAdaptiveGroups(limit:10000,filter:{
-            datetimeHour:$hour,eventType:"newEmail",isNDR:0,isLastEvent:1
-          }) {
-            dimensions { datetimeHour status sampleInterval } count
-          }
-        } }
-      }`,
-              { zone: id },
-            ).then(({ zones }) => {
-              const { rows, routing } = zones[0];
-              verify(rows, hour, (r) => r.dimensions.sampleInterval);
-              verify(routing, hour, (r) => r.dimensions.sampleInterval);
-              return deliveries([...rows, ...routing]);
-            }),
+          : mailEvents(headers, id, hour).then(deliveries),
       };
   site.unavailable = [];
   await Promise.all([

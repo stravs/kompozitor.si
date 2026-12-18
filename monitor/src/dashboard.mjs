@@ -141,9 +141,10 @@ function cards() {
   const online = sites.filter((s) => status(s) === "online");
   const total = sites.length;
   const series = (key, metric) => {
-    if (!total || sites.some((s) => !s[key] || stale(s))) return [];
+    const sources = key === "mail" ? sites.filter((s) => !s.parent) : sites;
+    if (!sources.length || sources.some((s) => !s[key] || stale(s))) return [];
     if (key === "mail" && !sites.some((s) => sent(s) != null)) return [];
-    const groups = sites.map((s) =>
+    const groups = sources.map((s) =>
       key === "mail" ? s.mail.hourly : s.traffic,
     );
     // Live and stored ranges may end an hour apart during the ingestion delay.
@@ -280,6 +281,7 @@ function periodSite(site) {
   return {
     ...site,
     liveTraffic: false,
+    liveMail: false,
     ...range,
     hours: bins.filter((b) => b.total),
   };
@@ -480,16 +482,25 @@ function details(s) {
       ? "Cloudflare Web Analytics (live)"
       : "Hourly history",
     "Stored traffic hours": `${s.coverage.traffic} / ${s.coverage.required}`,
-    "Verified email hours": `${s.coverage.mail} / ${s.coverage.required}`,
+    "Email source": s.parent
+      ? "Parent zone"
+      : s.liveMail
+        ? "Cloudflare (live)"
+        : "Hourly history",
+    "Stored email hours": s.parent
+      ? "—"
+      : `${s.coverage.mail} / ${s.coverage.required}`,
     [`Visits · ${period}`]: number(siteVisits(s)),
     [`Page views · ${period}`]: number(
       s.traffic ? sum(s.traffic.map((t) => t.views)) : null,
     ),
-    [`Sent / delivered / failed · ${period}`]: !s.mail
-      ? "Incomplete data"
-      : sent(s) == null
-        ? "—"
-        : [s.mail.sent, s.mail.delivered, s.mail.failed].join(" / "),
+    [`Sent / delivered / failed · ${period}`]: s.parent
+      ? "—"
+      : !s.mail
+        ? "Incomplete data"
+        : sent(s) == null
+          ? "—"
+          : [s.mail.sent, s.mail.delivered, s.mail.failed].join(" / "),
     Monitoring: "HTTPS / every 5 minutes",
     "Renewal warning": "30 days before expiry",
   };
@@ -577,7 +588,7 @@ function render() {
     : "";
   const missing = [
     sites.some((s) => !s.traffic) && "traffic",
-    sites.some((s) => !s.mail) && "email",
+    sites.some((s) => !s.parent && !s.mail) && "email",
   ]
     .filter(Boolean)
     .join(" and ");
@@ -606,16 +617,16 @@ $("#profile").onclick = () =>
     /* HTML */ `<p class="text-sm leading-6">
       ${preview ? "Preview with illustrative data." : "Read-only monitoring via Cloudflare Access."}
       HTTPS checks run every five minutes. Traffic and email data cover the last
-      24 hours, 7 days or 30 days. The 24h and 7d traffic views request
-      unsampled data on refresh. If unavailable, they use complete hourly
-      history, like the 30d view and email totals. Cloudflare Web Analytics
-      counts visits and page views for the root and www hostnames, excluding
-      detected bots. Visits are not unique people. Email counts include new
-      outbound mail from Cloudflare Email Sending and Email Routing, not
-      forwards or replies. A dash means no detected mail setup or missing data.
-      Uptime bars show hourly results for 24h and daily results for longer
-      periods: green for all checks passed, amber for failures, red for an
-      active outage and gray for missing data.
+      24 hours, 7 days or 30 days. All email views and the 24h and 7d traffic
+      views request unsampled data on refresh. If unavailable, they use complete
+      hourly history, like the 30d traffic view. Cloudflare Web Analytics counts
+      visits and page views for the root and www hostnames, excluding detected
+      bots. Visits are not unique people. Email counts include new outbound mail
+      from Cloudflare Email Sending and Email Routing, not forwards or replies.
+      A dash means no detected mail setup or missing data. Uptime bars show
+      hourly results for 24h and daily results for longer periods: green for all
+      checks passed, amber for failures, red for an active outage and gray for
+      missing data.
     </p>`,
   );
 $("#bell").onclick = () =>
