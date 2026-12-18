@@ -131,7 +131,70 @@ test("failed deliveries stay distinct from delivered messages", () => {
   assert.deepEqual(deliveries(groups), { sent: 6, failed: 4, delivered: 2 });
 });
 
-import worker, { collect } from "../monitor/worker.mjs";
+import worker, { collect, dashboardSites } from "../monitor/worker.mjs";
+
+test("dashboard reads unsampled 24h and 7d traffic without writing history", async (t) => {
+  const hour = 3600000;
+  t.mock.method(Date, "now", () => 1000 * hour + 123);
+  const stored = {
+    name: "example.si",
+    synced: 999 * hour,
+    history: [],
+    ...analytics([], 999 * hour),
+  };
+  const env = {
+    CF_READ_TOKEN: "readonly",
+    DB: {
+      prepare(sql) {
+        assert.match(sql, /^SELECT/);
+        return {
+          all: () => ({
+            results: [{ id: "zone", snapshot: JSON.stringify(stored) }],
+          }),
+        };
+      },
+    },
+  };
+  let sampled = false;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.includes("/zones?"))
+      return Response.json({
+        success: true,
+        result: [{ name: "example.si", account: { id: "acct" } }],
+        result_info: { total_pages: 1 },
+      });
+    const { query, variables } = JSON.parse(options.body);
+    assert.match(query, /datetimeHour_geq:\$start/);
+    assert.match(query, /datetimeHour_leq:\$hour/);
+    assert.equal(Date.parse(variables.hour), 999 * hour);
+    const hours = 1000 - Date.parse(variables.start) / hour;
+    assert.ok([24, 168].includes(hours));
+    const rows = [variables.start, variables.hour].map((datetimeHour) => ({
+      dimensions: { datetimeHour, requestHost: "www.example.si" },
+      avg: { sampleInterval: sampled && hours === 168 ? 10 : 1 },
+      count: 5,
+      sum: { visits: 3 },
+    }));
+    return Response.json({ data: { viewer: { accounts: [{ rows }] } } });
+  });
+  const [site] = await dashboardSites(env);
+  assert.equal(site.history, undefined);
+  assert.equal(site.traffic.length, 24);
+  assert.deepEqual(site.traffic[0], { hour: 976, visits: 3, views: 5 });
+  assert.equal(site.traffic.at(-1).visits, 3);
+  assert.equal(site.ranges["7d"].traffic.length, 7);
+  assert.equal(site.ranges["7d"].traffic[0].hour, 832);
+  assert.equal(site.ranges["7d"].traffic.at(-1).visits, 3);
+  assert.equal(site.ranges["30d"].traffic, null);
+  assert.equal(site.mail, null);
+  sampled = true;
+  const [partial] = await dashboardSites(env);
+  assert.equal(partial.ranges["7d"].traffic, null);
+  assert.equal(partial.traffic.length, 24);
+  stored.ranges["7d"].traffic = [{ hour: 831, visits: 20, views: 42 }];
+  const [fallback] = await dashboardSites(env);
+  assert.deepEqual(fallback.ranges["7d"].traffic, stored.ranges["7d"].traffic);
+});
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 

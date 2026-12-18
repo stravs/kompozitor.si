@@ -141,18 +141,14 @@ function cards() {
   const online = sites.filter((s) => status(s) === "online");
   const total = sites.length;
   const series = (key, metric) => {
-    if (
-      !total ||
-      sites.some((s) => !s[key] || stale(s) || s.synced !== sites[0].synced)
-    )
-      return [];
+    if (!total || sites.some((s) => !s[key] || stale(s))) return [];
     if (key === "mail" && !sites.some((s) => sent(s) != null)) return [];
-    const rows = sites.flatMap((s) =>
+    const groups = sites.map((s) =>
       key === "mail" ? s.mail.hourly : s.traffic,
     );
-    return hours(Math.floor(sites[0].synced / 3600000)).map((hour) => {
-      return sum(rows.filter((r) => r.hour === hour).map((r) => r[metric]));
-    });
+    // Live and stored ranges may end an hour apart during the ingestion delay.
+    if (groups.some((rows) => rows[0]?.hour !== groups[0][0]?.hour)) return [];
+    return groups[0].map((_, i) => sum(groups.map((rows) => rows[i][metric])));
   };
   const visits = series("traffic", "visits"),
     mail = series("mail", "count");
@@ -281,7 +277,12 @@ function periodSite(site) {
     bin.ok += h.ok;
     bin.ms += h.ms || 0;
   }
-  return { ...site, ...range, hours: bins.filter((b) => b.total) };
+  return {
+    ...site,
+    liveTraffic: false,
+    ...range,
+    hours: bins.filter((b) => b.total),
+  };
 }
 function uptime(s) {
   return /* HTML */ `<div class="flex h-[23px] w-[123px] gap-[2px]">
@@ -475,7 +476,10 @@ function details(s) {
     "Last checked": date(s.checked),
     "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason),
     "Domain expiration": s.expires ? date(s.expires) : "Unavailable",
-    "Verified traffic hours": `${s.coverage.traffic} / ${s.coverage.required}`,
+    "Traffic source": s.liveTraffic
+      ? "Cloudflare Web Analytics (live)"
+      : "Hourly history",
+    "Stored traffic hours": `${s.coverage.traffic} / ${s.coverage.required}`,
     "Verified email hours": `${s.coverage.mail} / ${s.coverage.required}`,
     [`Visits · ${period}`]: number(siteVisits(s)),
     [`Page views · ${period}`]: number(
@@ -571,12 +575,18 @@ function render() {
       "Updated " +
       relative(Math.min(...sites.map((s) => s.checked)))
     : "";
+  const missing = [
+    sites.some((s) => !s.traffic) && "traffic",
+    sites.some((s) => !s.mail) && "email",
+  ]
+    .filter(Boolean)
+    .join(" and ");
   $("#notice").textContent = sites.some(stale)
     ? "Checks overdue. Status may be out of date."
     : !sites.length
       ? "No sites discovered yet. Check the scheduled Worker."
-      : page !== "incidents" && sites.some((s) => !s.traffic || !s.mail)
-        ? `Incomplete data for ${period}. Totals appear after ${sites[0].coverage.required} verified hours. See each website for progress.`
+      : page !== "incidents" && missing
+        ? `Incomplete ${missing} data for ${period}. Stored totals need ${sites[0].coverage.required} verified hours. See each website for progress.`
         : "";
 }
 document.addEventListener("click", (e) => {
@@ -596,13 +606,14 @@ $("#profile").onclick = () =>
     /* HTML */ `<p class="text-sm leading-6">
       ${preview ? "Preview with illustrative data." : "Read-only monitoring via Cloudflare Access."}
       HTTPS checks run every five minutes. Traffic and email data cover the last
-      24 hours, 7 days or 30 days. Each hour is collected after a ten-minute
-      delay. Totals require every hour to be present and unsampled. Cloudflare
-      Web Analytics counts visits and page views for the root and www hostnames,
-      excluding detected bots. Visits are not unique people. Email counts
-      include new outbound mail from Cloudflare Email Sending and Email Routing,
-      not forwards or replies. A dash means no detected mail setup or missing
-      data. Uptime bars show hourly results for 24h and daily results for longer
+      24 hours, 7 days or 30 days. The 24h and 7d traffic views request
+      unsampled data on refresh. If unavailable, they use complete hourly
+      history, like the 30d view and email totals. Cloudflare Web Analytics
+      counts visits and page views for the root and www hostnames, excluding
+      detected bots. Visits are not unique people. Email counts include new
+      outbound mail from Cloudflare Email Sending and Email Routing, not
+      forwards or replies. A dash means no detected mail setup or missing data.
+      Uptime bars show hourly results for 24h and daily results for longer
       periods: green for all checks passed, amber for failures, red for an
       active outage and gray for missing data.
     </p>`,

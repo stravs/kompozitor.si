@@ -93,53 +93,115 @@ async function metrics(headers, hour, query, scope) {
   return data.data.viewer;
 }
 
-async function webAnalytics(headers, hour, account, sites) {
+async function webAnalytics(headers, hour, account, sites, hours = 1) {
   if (!account) throw Error("Missing Cloudflare account");
   const hosts = sites
     .filter((z) => z.account?.id === account)
     .flatMap((z) => [z.name, "www." + z.name]);
-  const query = `query($account:string!, $hosts:[string!]!, $hour:Time!) {
+  const range = hours > 1;
+  const query = `query($account:string!, $hosts:[string!]!, $hour:Time!${range ? ", $start:Time!" : ""}) {
     viewer { accounts(filter:{accountTag:$account}) {
       rows:rumPageloadEventsAdaptiveGroups(limit:10000, filter:{
-        datetimeHour:$hour, requestHost_in:$hosts, bot:0
+        ${range ? "datetimeHour_geq:$start, datetimeHour_leq:$hour" : "datetimeHour:$hour"}, requestHost_in:$hosts, bot:0
       }) { dimensions { requestHost datetimeHour } avg { sampleInterval } sum { visits } count }
     } }
   }`;
-  const { accounts } = await metrics(headers, hour, query, { account, hosts });
+  const scope = { account, hosts };
+  if (range)
+    scope.start = new Date((hour + 1 - hours) * hourMs)
+      .toISOString()
+      .replace(".000Z", "Z");
+  const { accounts } = await metrics(headers, hour, query, scope);
   return accounts[0].rows;
 }
 
-function verify(rows, hour, interval) {
-  if (
-    !Array.isArray(rows) ||
-    rows.length >= 10000 ||
-    rows.some(
-      (r) =>
-        interval(r) !== 1 ||
-        Date.parse(r.dimensions.datetimeHour) !== hour * hourMs ||
-        !Number.isSafeInteger(r.count) ||
-        r.count < 0,
+function verify(rows, hour, interval, hours = 1) {
+  if (!Array.isArray(rows) || rows.length >= 10000)
+    throw Error("Incomplete analytics");
+  for (const row of rows) {
+    const time = Date.parse(row.dimensions.datetimeHour) / hourMs;
+    if (
+      interval(row) !== 1 ||
+      !Number.isInteger(time) ||
+      time > hour ||
+      time <= hour - hours ||
+      !Number.isSafeInteger(row.count) ||
+      row.count < 0
     )
-  )
-    throw Error("Incomplete or sampled analytics");
+      throw Error("Invalid or sampled analytics");
+  }
 }
 
-function trafficFor(name, rows, hour) {
+function trafficSeries(name, rows, hour, hours) {
   const matches = rows.filter(
     ({ dimensions: d }) =>
       d.requestHost === name || d.requestHost === "www." + name,
   );
   if (rows.length >= 10000) throw Error("Truncated traffic");
-  verify(matches, hour, (r) => r.avg?.sampleInterval);
-  let visits = 0,
-    views = 0;
+  verify(matches, hour, (r) => r.avg?.sampleInterval, hours);
+  const start = hour + 1 - hours;
+  const step = hours === 168 ? 24 : 1;
+  const bins = Array.from({ length: hours / step }, (_, i) => ({
+    hour: start + i * step,
+    visits: 0,
+    views: 0,
+  }));
   for (const row of matches) {
     if (!Number.isSafeInteger(row.sum.visits) || row.sum.visits < 0)
       throw Error("Invalid visits");
-    visits += row.sum.visits;
-    views += row.count;
+    const index = Date.parse(row.dimensions.datetimeHour) / hourMs - start;
+    const bin = bins[Math.floor(index / step)];
+    bin.visits += row.sum.visits;
+    bin.views += row.count;
   }
-  return { visits, views };
+  return bins;
+}
+
+// Live traffic is response-only. It never seeds hourly history or 30-day totals.
+export async function dashboardSites(env) {
+  const sites = [...(await snapshots(env.DB)).values()].map(
+    ({ history, ...site }) => site,
+  );
+  if (!sites.length) return sites;
+  const headers = {
+    Authorization: `Bearer ${env.CF_READ_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+  const zones = await discover(headers).catch(() => []);
+  const accounts = new Map(zones.map((zone) => [zone.name, zone.account]));
+  const grouped = new Map();
+  for (const site of sites) {
+    const account = accounts.get(site.parent ?? site.name);
+    if (!account?.id) continue;
+    if (!grouped.has(account.id)) grouped.set(account.id, []);
+    grouped.get(account.id).push({ name: site.name, account, site });
+  }
+  const hour = Math.floor(Date.now() / hourMs) - 1;
+  await Promise.all(
+    [...grouped].flatMap(([id, group]) =>
+      [24, 168].map(async (hours) => {
+        const rows = await webAnalytics(headers, hour, id, group, hours).catch(
+          () => null,
+        );
+        // A sampled response can omit low-volume hosts entirely.
+        if (
+          !Array.isArray(rows) ||
+          rows.some((r) => r.avg?.sampleInterval !== 1)
+        )
+          return;
+        for (const { site } of group) {
+          const range = hours === 24 ? site : site.ranges["7d"];
+          try {
+            range.traffic = trafficSeries(site.name, rows, hour, hours);
+            range.liveTraffic = true;
+          } catch {
+            // Keep the verified local range, or null if still incomplete.
+          }
+        }
+      }),
+    ),
+  );
+  return sites;
 }
 
 async function hasMailMX(name) {
@@ -166,7 +228,10 @@ async function enrich(site, headers, id, now, traffic, hour) {
   const tasks = !traffic
     ? {}
     : {
-        traffic: traffic.then((rows) => trafficFor(site.name, rows, hour)),
+        traffic: traffic.then((rows) => {
+          const [{ visits, views }] = trafficSeries(site.name, rows, hour, 1);
+          return { visits, views };
+        }),
         // Mail belongs to the zone; a subdomain shows none.
         mail: site.parent
           ? { sent: 0, failed: 0, delivered: 0 }
@@ -405,14 +470,9 @@ export default {
       );
     }
     if (new URL(request.url).pathname === "/api/sites")
-      return Response.json(
-        [...(await snapshots(env.DB)).values()].map(
-          ({ history, ...site }) => site,
-        ),
-        {
-          headers: { "Cache-Control": "private, no-store" },
-        },
-      );
+      return Response.json(await dashboardSites(env), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
     return env.ASSETS.fetch(request);
   },
 };
