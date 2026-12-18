@@ -16,6 +16,28 @@ npx wrangler deploy --dry-run -c monitor/wrangler.jsonc
 
 Configure Worker secrets `ACCESS_ISSUER`, `ACCESS_AUD`, and `CF_READ_TOKEN`. Scope the token to the intended sites with Zone Read and Zone Analytics Read. Grant Account Analytics Read on each monitored account for Cloudflare Web Analytics. Verify access to the GraphQL datasets on the account. For optional Telegram notifications, configure `TELEGRAM_TOKEN` and `TELEGRAM_CHAT_ID`. Use the Workers dashboard or `npx wrangler secret put NAME -c monitor/wrangler.jsonc`. Never commit secret values. Deploy only the monitor with `npx wrangler deploy -c monitor/wrangler.jsonc`. Missing Access settings deny all requests. Verify an unauthenticated browser cannot see the dashboard and check the first scheduled run before relying on alerts.
 
+## Google Search Console (optional)
+
+Enable the Google Search Console API in Google Cloud. Use a Google account with access to each Search Console Domain property. URL-prefix properties alone do not work. Subdomains use their parent zone's property.
+
+In Google Auth Platform, configure the audience as Internal for an account in your organization. For External apps, Testing normally limits refresh tokens to seven days. Use In production for ongoing monitoring. Add the read-only scope below under Data Access. Create a Web application OAuth client with this exact authorized redirect URI: `https://developers.google.com/oauthplayground`.
+
+Open [OAuth Playground](https://developers.google.com/oauthplayground). In settings select Use your own OAuth credentials, enter the client ID and secret, and select Offline access and Consent. Authorize only `https://www.googleapis.com/auth/webmasters.readonly` and exchange the authorization code for tokens. Use the refresh token, not the access token. Remove the Playground redirect URI after setup.
+
+Store the following JSON in a private file outside the repository. Never paste credentials into chat or commit them. After deploying the updated Worker, upload the secret from the repository root:
+
+```json
+{"client_id":"YOUR_CLIENT_ID","client_secret":"YOUR_CLIENT_SECRET","refresh_token":"YOUR_REFRESH_TOKEN"}
+```
+
+```sh
+npx wrangler secret put GSC_OAUTH -c monitor/wrangler.jsonc < /secure/path/gsc-oauth.json
+```
+
+The collector exchanges the refresh token for a short-lived access token before each sync. It syncs one due site per five-minute check outside hourly analytics runs, storing results in existing D1 snapshots. No schema change. Failed syncs keep prior results and retry after 24 hours. Removing the secret clears reports on the next successful collection. Refresh reads saved results only. Run `node --test tests/search-console.test.mjs tests/monitor.test.mjs` offline.
+
+The dashboard compares seven days of Google web clicks with the preceding seven, independent of the Cloudflare period. No percentage is shown for a zero baseline. Details compare seven and 28 days ending four Pacific calendar days ago, requesting final data only. The page filter includes HTTP and HTTPS on the exact hostname and www, so totals can differ from an unfiltered Domain property. Google AI (`scope: generativeAi`) is a subset of web totals, not additional referrals. Google reports this scope from May 18, 2026. A failed AI request shows dashes, not zero. Top queries and pages are limited to five each and can omit anonymized queries.
+
 ## Interpretation and limits
 
 Every five minutes the Worker discovers active zones visible to the token and checks their HTTPS apex, following redirects. A non-2xx final response or a ten-second timeout opens an incident. To monitor other websites in a zone, list their hostnames in `SUBDOMAINS` in `monitor/wrangler.jsonc`, for example `izba.kompozitor.si`. Each gets its own checks and traffic, shows its zone's expiry without separate renewal alerts, and shows a dash for mail, which stays with the zone. Hostnames outside the token's zones are ignored. Removing a zone from the token's scope removes its snapshot after successful discovery. Dashboard load and Refresh query Cloudflare for unsampled 24h and 7d traffic and 24h, 7d and 30d mail through the last completed hour. A verified mail window also supplies its shorter ranges. If sampled or unavailable, shorter windows are queried independently. Live results are never written to D1. Each view falls back to complete stored data for that range. Only 30d traffic always uses stored data. Refresh does not trigger a probe. Checks older than 15 minutes are marked stale.

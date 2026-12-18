@@ -302,6 +302,7 @@ const columns = () => [
   ["Uptime", period],
   ["Response", (s) => s.ms],
   ["Visits", siteVisits, period],
+  ["Google clicks", (s) => s.search?.[7]?.current.clicks, "7d"],
   ["Emails sent", sent, period],
   ["Domain expires", days],
 ];
@@ -393,6 +394,12 @@ function rows() {
             </td>
             <td>
               <small class="block text-slate-500 md:hidden"
+                >Google clicks · 7d</small
+              >
+              ${googleClicks(s.search)}
+            </td>
+            <td>
+              <small class="block text-slate-500 md:hidden"
                 >Emails · ${period}</small
               >${number(sent(s))}
             </td>
@@ -404,7 +411,7 @@ function rows() {
           </tr>`,
       )
       .join("") ||
-    '<tr><td colspan="8" class="p-8 text-center">No matching websites</td></tr>';
+    '<tr><td colspan="9" class="p-8 text-center">No matching websites</td></tr>';
 }
 
 function incidents(items, compact = false) {
@@ -510,6 +517,43 @@ async function showAI(container, site, period) {
   }
 }
 
+function googleClicks(report) {
+  const week = report?.[7];
+  if (!week) return "—";
+  const clicks = week.current.clicks;
+  const before = week.previous.clicks;
+  const change = before ? Math.round((clicks / before - 1) * 100) : null;
+  return `${number(clicks)} <small class="text-slate-500">${change == null ? "" : `${change > 0 ? "+" : ""}${change}%`}${report.failed ? " stale" : ""}</small>`;
+}
+
+function googleSearch(report) {
+  if (!report?.end)
+    return report?.failed
+      ? "Sync failed. Check property access."
+      : "No Search Console data yet.";
+  const ctr = (row) =>
+    row?.ctr == null ? "—" : `${(row.ctr * 100).toFixed(2)}%`;
+  const metrics = (row) =>
+    `<td>${number(row?.clicks)}</td><td>${number(row?.impressions)}</td><td>${ctr(row)}</td><td>${row?.position?.toFixed(1) ?? "—"}</td>`;
+  const top = (label, rows) =>
+    `<h4 class="mt-3 font-semibold">${label} by clicks</h4>${rows.map((row) => `<div class="flex justify-between gap-3"><span class="min-w-0 break-all">${escape(row.keys[0])}</span><span>${number(row.clicks)}</span></div>`).join("") || "No results"}`;
+  return `<p class="${muted}">${report.failed ? "Last sync failed. Showing saved data. " : ""}Through ${escape(report.end)} (Pacific time). Google AI is included in current totals. A dash means unavailable.</p>
+    ${[7, 28]
+      .map((days) => {
+        const { current, previous, ai, queries, pages } = report[days];
+        return `<details class="mt-3" ${days === 7 ? "open" : ""}>
+        <summary class="cursor-pointer font-semibold">${days} days</summary>
+        <div class="overflow-x-auto"><table class="my-2 w-full text-right text-xs whitespace-nowrap [&_td]:p-1 [&_th]:p-1">
+          <thead><tr><th></th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Avg. position</th></tr></thead>
+          <tbody><tr><th class="text-left">Current</th>${metrics(current)}</tr>
+          <tr><th class="text-left">Previous</th>${metrics(previous)}</tr>
+          <tr><th class="text-left">Google AI</th>${metrics(ai)}</tr></tbody></table></div>
+        ${top("Top queries", queries)}${top("Top pages", pages)}
+      </details>`;
+      })
+      .join("")}`;
+}
+
 function details(s) {
   const info = {
     "Last checked": date(s.checked),
@@ -564,6 +608,8 @@ function details(s) {
       <div id="ai-traffic" aria-live="polite" class="text-sm">
         Loading AI traffic…
       </div>
+      <h3 class="mt-6 mb-3 font-semibold">Google Search Console</h3>
+      <div class="text-sm">${googleSearch(s.search)}</div>
       <h3 class="mt-6 mb-3 font-semibold">Recent incidents</h3>
       <div class="-mx-5">
         ${incidents(

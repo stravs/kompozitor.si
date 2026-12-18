@@ -1,4 +1,5 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+import { syncSearch } from "./search-console.mjs";
 import { notify } from "./alerts.mjs";
 import { day, analytics, deliveries, update } from "./model.mjs";
 
@@ -477,6 +478,8 @@ export async function collect(env) {
     }),
   ];
   const byName = new Map();
+  // Spread Google requests across checks, outside the hourly analytics batch.
+  let searchPending = Boolean(env.GSC_OAUTH);
   for (const { id, name, account, parent } of sites) {
     const site = previous.get(id) ?? { name, incidents: [] };
     previous.delete(id);
@@ -545,6 +548,15 @@ export async function collect(env) {
       } catch {
         console.error("Telegram failed; will retry");
       }
+    }
+    if (!env.GSC_OAUTH) delete site.search;
+    else if (
+      searchPending &&
+      !refresh &&
+      (!site.search || now - site.search.attempt >= day)
+    ) {
+      searchPending = false;
+      await syncSearch(site, env.GSC_OAUTH, now);
     }
     await env.DB.prepare("INSERT OR REPLACE INTO sites VALUES (?,?)")
       .bind(id, JSON.stringify(site))

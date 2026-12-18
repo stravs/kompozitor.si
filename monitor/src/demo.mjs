@@ -54,6 +54,31 @@ export function demo() {
     ["roseinwinter.com", 340, 6, 14, null],
   ].map(([name, total, sent, days, ms], index) => ({
     name,
+    search: {
+      end: new Date(now - 4 * day).toISOString().slice(0, 10),
+      ...Object.fromEntries(
+        [7, 28].map((days) => [
+          days,
+          {
+            current: {
+              clicks: days * 5,
+              impressions: days * 100,
+              ctr: 0.05,
+              position: 7.3,
+            },
+            previous: {
+              clicks: days * 4,
+              impressions: days * 100,
+              ctr: 0.04,
+              position: 8.1,
+            },
+            ai: { clicks: days, impressions: days * 10, ctr: 0.1 },
+            queries: [{ keys: [name.split(".")[0]], clicks: days * 2 }],
+            pages: [{ keys: [`https://${name}/`], clicks: days * 3 }],
+          },
+        ]),
+      ),
+    },
     checked: now,
     synced: now,
     online: !!ms,
