@@ -68,29 +68,30 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       if (url.includes("/zones?"))
         return Response.json({
           success: true,
-          result: [{ id: "123", name: "example.si" }],
+          result: [
+            { id: "123", name: "example.si", account: { id: "account-id" } },
+          ],
           result_info: { total_pages: 1 },
         });
       const { query, variables } = JSON.parse(options.body);
       queries.push({ query, variables });
-      const rows = options.body.includes("emailSending")
-        ? [
-            {
-              dimensions: {
-                status: "delivered",
-                datetimeHour: variables.start,
-              },
-              count: 3,
-            },
-          ]
-        : [
-            {
-              dimensions: { datetime: variables.start },
-              uniq: { uniques: 4 },
-              sum: { pageViews: 10 },
-            },
-          ];
-      return Response.json({ data: { viewer: { zones: [{ rows }] } } });
+      if (query.includes("emailSending")) {
+        const rows = [
+          {
+            dimensions: { status: "delivered", datetimeHour: variables.start },
+            count: 3,
+          },
+        ];
+        return Response.json({ data: { viewer: { zones: [{ rows }] } } });
+      }
+      const rows = ["example.si", "www.example.si", "other.si"].map(
+        (requestHost) => ({
+          dimensions: { requestHost, datetimeHour: variables.start },
+          sum: { visits: 2 },
+          count: 5,
+        }),
+      );
+      return Response.json({ data: { viewer: { accounts: [{ rows }] } } });
     }
     if (url === "https://example.si/")
       return new Response(null, { status: online ? 200 : 503 });
@@ -111,10 +112,12 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   assert.deepEqual(site.unavailable, []);
   assert.equal(queries.length, 2);
   for (const { query, variables } of queries) {
-    assert.match(
-      query,
-      /httpRequests1hGroups|emailSendingAdaptiveGroups.*datetimeHour/,
-    );
+    if (query.includes("rumPageloadEventsAdaptiveGroups")) {
+      assert.equal(variables.account, "account-id");
+      assert.deepEqual(variables.hosts, ["example.si", "www.example.si"]);
+      assert.match(query, /bot:\s*0/);
+      assert.match(query, /requestHost_in:\s*\$hosts/);
+    } else assert.match(query, /emailSendingAdaptiveGroups/);
     assert.equal(
       Date.parse(variables.end) - Date.parse(variables.start),
       23 * 3600000,
@@ -126,7 +129,9 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   }
   assert.equal(site.mail.hourly[0].hour, site.traffic[0].hour);
   assert.equal(site.mail.delivered, 3);
-  assert.equal(site.traffic[0].visitors, 4);
+  assert.deepEqual(site.traffic, [
+    { hour: site.mail.hourly[0].hour, visits: 4, views: 10 },
+  ]);
   assert.equal(site.incidents.length, 1);
   assert.ok(site.incidents[0].end);
   assert.equal(attempts, 2);

@@ -15,9 +15,6 @@ import {
   CircleCheck,
   CircleAlert,
   X,
-  TreePine,
-  Leaf,
-  Flower2,
   ArrowUpDown,
   SlidersHorizontal,
 } from "lucide";
@@ -55,8 +52,8 @@ const expires = (s) =>
       : days(s) === 0
         ? "Today"
         : `${days(s)} day${days(s) === 1 ? "" : "s"}`;
-const visitors = (s) =>
-  s.traffic ? sum(s.traffic.map((t) => t.visitors)) : null;
+const siteVisits = (s) =>
+  s.traffic ? sum(s.traffic.map((t) => t.visits)) : null;
 const relative = (t) => {
   const m = Math.floor((Date.now() - t) / 60000);
   return m < 1
@@ -149,7 +146,7 @@ function cards() {
       return sum(rows.filter((r) => r.hour === hour).map((r) => r[metric]));
     });
   };
-  const visits = series("traffic", "visitors"),
+  const visits = series("traffic", "visits"),
     mail = series("mail", "count");
   const speed = online.length
     ? Math.round(sum(online.map((s) => s.ms)) / online.length)
@@ -210,7 +207,7 @@ function cards() {
     [
       Users,
       "bg-violet-50 text-violet-600",
-      "Visitors",
+      "Visits",
       number(visits.length ? sum(visits) : null),
       spark(visits, "#8052fa", "traffic"),
       "24h",
@@ -260,18 +257,6 @@ function cards() {
     )
     .join("")}</section>`;
 }
-function logo(name) {
-  const [color, mark] = {
-    "arborbled.si": ["bg-[#154c38] text-white", icon(TreePine, 22)],
-    "nature-nook.si": ["bg-[#dcebc9] text-[#43694a]", icon(Leaf, 22)],
-    "bton.si": [
-      "bg-[#252632] text-white",
-      '<b class="text-[21px] tracking-tighter">b.</b>',
-    ],
-    "roseinwinter.com": ["bg-[#ffe1e7] text-[#b63d62]", icon(Flower2, 23)],
-  }[name] || ["bg-slate-700 text-white", escape(name[0].toUpperCase())];
-  return `<span class="grid size-9 shrink-0 place-items-center rounded-[10px] ${color}">${mark}</span>`;
-}
 const hours = () =>
   Array.from(
     { length: 24 },
@@ -292,7 +277,7 @@ const columns = [
   ["Status", status],
   ["Uptime", "24h"],
   ["Response", (s) => s.ms],
-  ["Visitors", visitors, "24h"],
+  ["Visits", siteVisits, "24h"],
   ["Emails sent", (s) => s.mail?.sent, "24h"],
   ["Domain expires", days],
 ];
@@ -367,17 +352,14 @@ function rows() {
             class="cursor-pointer border-b border-[#eceef3] font-medium last:border-0 hover:bg-violet-50/50 md:[&_td]:px-3 md:[&_td]:py-[17px] max-md:grid max-md:grid-cols-3 max-md:items-center max-md:px-5 max-md:py-4 max-md:gap-y-3 max-md:border-t max-md:border-b-0 max-md:[&_td:first-child]:col-span-2 max-md:[&_td:nth-child(2)]:justify-self-end max-md:[&_td:nth-child(3)]:hidden max-md:[&_td:nth-child(4)]:hidden max-md:[&_td:last-child]:hidden"
           >
             <td>
-              <button class="md:ml-3 flex items-center gap-3 font-semibold">
-                ${logo(s.name)}${escape(s.name)}
-              </button>
+              <button class="md:ml-3 font-semibold">${escape(s.name)}</button>
             </td>
             <td>${badge(s)}</td>
             <td>${uptime(s)}</td>
             <td>${s.ms == null ? "—" : s.ms + " ms"}</td>
             <td>
-              <small class="block text-slate-500 md:hidden"
-                >Visitors · 24h</small
-              >${number(visitors(s))}
+              <small class="block text-slate-500 md:hidden">Visits · 24h</small
+              >${number(siteVisits(s))}
             </td>
             <td>
               <small class="block text-slate-500 md:hidden">Emails · 24h</small
@@ -465,7 +447,7 @@ function details(s) {
     "Last checked": date(s.checked),
     "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason),
     "Domain expiration": s.expires ? date(s.expires) : "Unavailable",
-    "Visitors · 24h": number(visitors(s)),
+    "Visits · 24h": number(siteVisits(s)),
     "Page views · 24h": number(
       s.traffic ? sum(s.traffic.map((t) => t.views)) : null,
     ),
@@ -570,9 +552,11 @@ $("#profile").onclick = () =>
     /* HTML */ `<p class="text-sm leading-6">
       ${preview ? "Preview with illustrative data." : "Read-only monitoring via Cloudflare Access."}
       HTTPS checks run every five minutes. Traffic and email data cover the last
-      24 complete hours. Visitors are hourly unique counts added together.
-      Uptime bars show hourly results: green for all checks passed, amber for
-      failures, red for an active outage and gray for missing data.
+      24 complete hours. Cloudflare Web Analytics counts visits and page views
+      for the root and www hostnames, excluding detected bots. Visits are not
+      unique people. Uptime bars show hourly results: green for all checks
+      passed, amber for failures, red for an active outage and gray for missing
+      data.
     </p>`,
   );
 $("#bell").onclick = () =>

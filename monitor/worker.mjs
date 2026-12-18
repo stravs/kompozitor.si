@@ -54,12 +54,11 @@ async function expiry(name) {
   if (!Number.isFinite(date)) throw Error("No expiry");
   return date;
 }
-async function metrics(headers, id, now, field) {
+async function metrics(headers, now, query, scope) {
   const boundary = Math.floor(now / 3600000) * 3600000;
   const timestamp = (t) => new Date(t).toISOString().replace(".000Z", "Z");
-  const query = `query($zone:string!,$start:Time!,$end:Time!){viewer{zones(filter:{zoneTag:$zone}){${field}}}}`;
   const variables = {
-    zone: id,
+    ...scope,
     start: timestamp(boundary - day),
     end: timestamp(boundary - 3600000),
   };
@@ -69,36 +68,65 @@ async function metrics(headers, id, now, field) {
     body: JSON.stringify({ query, variables }),
   });
   if (data.errors?.length) throw Error("Analytics unavailable");
-  return data.data.viewer.zones[0].rows;
+  return data.data.viewer;
 }
-async function enrich(site, headers, id, now) {
-  const grouped = (field) =>
-    `(limit:1000,filter:{${field}_geq:$start,${field}_leq:$end})`;
+
+async function webAnalytics(headers, now, account, zones) {
+  if (!account) throw Error("Missing Cloudflare account");
+  const hosts = zones
+    .filter((z) => z.account?.id === account)
+    .flatMap((z) => [z.name, "www." + z.name]);
+  const query = `query($account:string!, $hosts:[string!]!, $start:Time!, $end:Time!) {
+    viewer { accounts(filter:{accountTag:$account}) {
+      rows:rumPageloadEventsAdaptiveGroups(limit:10000, filter:{
+        datetimeHour_geq:$start, datetimeHour_leq:$end, requestHost_in:$hosts, bot:0
+      }) { dimensions { requestHost datetimeHour } sum { visits } count }
+    } }
+  }`;
+  const { accounts } = await metrics(headers, now, query, { account, hosts });
+  return accounts[0].rows;
+}
+
+function trafficFor(name, rows) {
+  const hourly = new Map();
+  for (const { dimensions, sum, count } of rows) {
+    if (
+      dimensions.requestHost !== name &&
+      dimensions.requestHost !== "www." + name
+    )
+      continue;
+    const hour = Date.parse(dimensions.datetimeHour) / 3600000;
+    const bucket = hourly.get(hour) ?? { hour, visits: 0, views: 0 };
+    bucket.visits += sum.visits;
+    bucket.views += count;
+    hourly.set(hour, bucket);
+  }
+  return [...hourly.values()];
+}
+
+async function enrich(site, headers, id, now, traffic) {
   const tasks = {
-    traffic: metrics(
-      headers,
-      id,
-      now,
-      `rows:httpRequests1hGroups${grouped("datetime")}{dimensions{datetime} uniq{uniques} sum{pageViews}}`,
-    ).then((rows) =>
-      rows.map((r) => ({
-        hour: Date.parse(r.dimensions.datetime) / 3600000,
-        visitors: r.uniq.uniques,
-        views: r.sum.pageViews,
-      })),
-    ),
+    traffic: traffic.then((rows) => trafficFor(site.name, rows)),
     mail: metrics(
       headers,
-      id,
       now,
-      `rows:emailSendingAdaptiveGroups${grouped("datetimeHour")}{dimensions{datetimeHour status} count}`,
-    ).then((rows) => ({
-      ...deliveries(rows),
-      hourly: rows.map((r) => ({
-        hour: Date.parse(r.dimensions.datetimeHour) / 3600000,
-        count: r.count,
+      `query($zone:string!, $start:Time!, $end:Time!) {
+        viewer { zones(filter:{zoneTag:$zone}) {
+          rows:emailSendingAdaptiveGroups(limit:1000,filter:{datetimeHour_geq:$start,datetimeHour_leq:$end}) {
+            dimensions { datetimeHour status } count
+          }
+        } }
+      }`,
+      { zone: id },
+    )
+      .then(({ zones }) => zones[0].rows)
+      .then((rows) => ({
+        ...deliveries(rows),
+        hourly: rows.map((r) => ({
+          hour: Date.parse(r.dimensions.datetimeHour) / 3600000,
+          count: r.count,
+        })),
       })),
-    })),
     expires: expiry(site.name),
   };
   site.unavailable = [];
@@ -116,7 +144,17 @@ async function enrich(site, headers, id, now) {
 }
 async function snapshots(db) {
   const { results } = await db.prepare("SELECT * FROM sites").all();
-  return new Map(results.map((row) => [row.id, JSON.parse(row.snapshot)]));
+  return new Map(
+    results.map((row) => {
+      const site = JSON.parse(row.snapshot);
+      // Never present legacy zone IP counts as Web Analytics visits.
+      if (site.traffic?.[0]?.visitors != null) {
+        site.traffic = null;
+        site.synced = null;
+      }
+      return [row.id, site];
+    }),
+  );
 }
 export async function collect(env) {
   const headers = {
@@ -126,15 +164,23 @@ export async function collect(env) {
   const zones = await discover(headers);
   const previous = await snapshots(env.DB);
   const now = Date.now();
-  for (const { id, name } of zones) {
+  const trafficByAccount = new Map();
+  for (const { id, name, account } of zones) {
     const site = previous.get(id) ?? { name, incidents: [] };
     previous.delete(id);
+    const refresh =
+      !site.synced ||
+      Math.floor(now / 3600000) !== Math.floor(site.synced / 3600000);
+    if (refresh && !trafficByAccount.has(account?.id)) {
+      trafficByAccount.set(
+        account?.id,
+        webAnalytics(headers, now, account?.id, zones),
+      );
+    }
     const [check] = await Promise.all([
       probe(name),
-      !site.synced ||
-      site.mail?.daily ||
-      Math.floor(now / 3600000) !== Math.floor(site.synced / 3600000)
-        ? enrich(site, headers, id, now)
+      refresh
+        ? enrich(site, headers, id, now, trafficByAccount.get(account?.id))
         : null,
     ]);
     update(site, check, now);

@@ -1,7 +1,7 @@
 import { day } from "../model.mjs";
 export function demo() {
   const now = Date.now() - 120000;
-  const visitors = [
+  const visits = [
     6, 10, 8, 7, 12, 10, 15, 12, 9, 10, 8, 14, 16, 12, 15, 20, 16, 13, 16, 12,
     15, 19, 17, 21, 16, 18, 24, 21, 22, 27,
   ];
@@ -38,9 +38,9 @@ export function demo() {
     online: !!ms,
     ms,
     expires: now + days * day,
-    traffic: series(visitors, total).map(({ hour, count }) => ({
+    traffic: series(visits, total).map(({ hour, count }) => ({
       hour,
-      visitors: count,
+      visits: count,
       views: count * 2,
     })),
     mail: { sent, delivered: sent, failed: 0, hourly: series(mails, sent) },
