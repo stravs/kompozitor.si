@@ -21,19 +21,32 @@ test("outages open once, resolve, and leave domain warnings active", () => {
 });
 test("period boundaries include only completed hours and preserve missing data", () => {
   const now = 1000 * 3600000 + 1234;
-  const traffic = [0, 1, 24, 25, 168, 169, 720, 721].map((age) => ({
+  const history = Array.from({ length: 722 }, (_, age) => ({
     hour: 1000 - age,
-    visits: 1,
-    views: 2,
+    traffic: { visits: 1, views: 2 },
+    mail: { sent: 1, delivered: 1, failed: 0 },
   }));
-  const data = analytics(traffic, null, now);
-  const totals = (range) => range.traffic.reduce((n, row) => n + row.visits, 0);
-  assert.deepEqual(
-    [data, data.ranges["7d"], data.ranges["30d"]].map(totals),
-    [2, 4, 6],
-  );
-  assert.equal(data.ranges["30d"].mail, null);
-  assert.equal(analytics(null, [], now).ranges["7d"].mail.sent, 0);
+  const data = analytics(history, now);
+  for (const [range, hours] of [
+    [data, 24],
+    [data.ranges["7d"], 168],
+    [data.ranges["30d"], 720],
+  ]) {
+    assert.equal(
+      range.traffic.reduce((n, row) => n + row.visits, 0),
+      hours,
+    );
+    assert.equal(range.mail.sent, hours);
+  }
+  history[25].traffic = null;
+  history[1].mail = null;
+  const gaps = analytics(history, now);
+  assert.equal(gaps.traffic.length, 24);
+  assert.equal(gaps.mail, null);
+  assert.equal(gaps.ranges["7d"].traffic, null);
+  assert.equal(gaps.ranges["7d"].coverage.traffic, 167);
+  assert.equal(gaps.ranges["30d"].mail, null);
+  assert.equal(analytics([], now).traffic, null);
 });
 test("uptime retains 30 days of observed checks without inventing missing hours", () => {
   const site = { incidents: [] };
@@ -146,7 +159,11 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       };
     },
   };
+  const hour = 3600000;
+  let now = 500000 * hour + 15 * 60000;
+  t.mock.method(Date, "now", () => now);
   const queries = [];
+  let interval = 1;
   const inbox = [];
   let hasMessages = true,
     mxHost = null;
@@ -175,25 +192,16 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       const { query, variables } = JSON.parse(options.body);
       queries.push({ query, variables });
       if (query.includes("emailSending")) {
-        const rows = [
-          {
-            dimensions: { status: "delivered", datetimeHour: variables.end },
-            count: 3,
-          },
-        ];
-        const routing = [
-          {
-            dimensions: { status: "delivered", datetimeHour: variables.end },
-            count: 2,
-          },
-        ];
-        rows.push({
+        const row = {
           dimensions: {
-            status: "deliveryFailed",
-            datetimeHour: variables.start,
+            status: "delivered",
+            datetimeHour: variables.hour,
+            sampleInterval: interval,
           },
-          count: 1,
-        });
+          count: 3,
+        };
+        const rows = [row];
+        const routing = [{ ...row, count: 2 }];
         const zone = hasMessages
           ? { rows, routing }
           : { rows: [], routing: [] };
@@ -201,21 +209,12 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       }
       const rows = ["example.si", "www.example.si", "other.si"].map(
         (requestHost) => ({
-          dimensions: { requestHost, datetimeHour: variables.end },
+          dimensions: { requestHost, datetimeHour: variables.hour },
+          avg: { sampleInterval: interval },
           sum: { visits: 2 },
           count: 5,
         }),
       );
-      rows.push({
-        dimensions: {
-          requestHost: "example.si",
-          datetimeHour: new Date(
-            Date.parse(variables.end) - 24 * 3600000,
-          ).toISOString(),
-        },
-        sum: { visits: 9 },
-        count: 14,
-      });
       return Response.json({ data: { viewer: { accounts: [{ rows }] } } });
     }
     if (url.startsWith("https://cloudflare-dns.com/dns-query?")) {
@@ -249,8 +248,28 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       return Response.json({ ok: ++attempts > 1 });
     throw Error("unexpected URL");
   });
+  // A legacy snapshot must not seed the new hourly history.
+  db.prepare("INSERT INTO sites VALUES (?, ?)").run(
+    "123",
+    JSON.stringify({
+      name: "example.si",
+      incidents: [],
+      synced: now,
+      traffic: [{ visits: 2000 }],
+      mail: { sent: 50 },
+      ranges: { "30d": { mail: { sent: 500 } } },
+    }),
+  );
   await collect(env);
   assert.equal(inbox.length, 0);
+  assert.equal(queries.length, 0);
+  const initial = JSON.parse(
+    db.prepare("SELECT snapshot FROM sites").get().snapshot,
+  );
+  assert.deepEqual(initial.history, []);
+  assert.equal(initial.traffic, null);
+  assert.equal(initial.ranges["30d"].mail, null);
+  now += hour;
   await collect(env);
   assert.equal(inbox.length, 1);
   assert.match(inbox[0].subject, /Website offline.*example.si/);
@@ -267,21 +286,18 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     db.prepare("SELECT snapshot FROM sites").get().snapshot,
   );
   assert.deepEqual(site.unavailable, []);
-  assert.equal(queries.length, 6);
-  const boundary = Math.floor(Date.now() / 3600000) * 3600000;
-  let trafficEnd = boundary;
+  assert.equal(queries.length, 2);
   for (const { query, variables } of queries) {
+    assert.equal(Date.parse(variables.hour), 500000 * hour);
+    assert.match(query, /datetimeHour:\$hour/);
     if (query.includes("rumPageloadEventsAdaptiveGroups")) {
       assert.equal(variables.account, "account-id");
       assert.deepEqual(variables.hosts, ["example.si", "www.example.si"]);
       assert.match(query, /bot:\s*0/);
       assert.match(query, /requestHost_in:\s*\$hosts/);
-      assert.equal(Date.parse(variables.end), trafficEnd - 3600000);
-      const start = Date.parse(variables.start);
-      assert.ok(start < trafficEnd && trafficEnd - start <= 7 * day);
-      trafficEnd = start;
-      continue;
+      assert.match(query, /avg\s*{\s*sampleInterval/);
     } else {
+      assert.equal(query.match(/sampleInterval/g).length, 2);
       assert.match(
         query.split("routing:")[0],
         /emailSendingAdaptiveGroups[^}]*eventType_in:\s*\["newEmail",\s*"newEmailSending"\]/,
@@ -291,48 +307,52 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       assert.match(query, /isNDR:\s*0/);
       assert.match(query, /isLastEvent:\s*1/);
     }
-    assert.equal(
-      Date.parse(variables.end) - Date.parse(variables.start),
-      719 * 3600000,
-    );
-    assert.equal(
-      Date.parse(variables.end),
-      Math.floor(Date.now() / 3600000) * 3600000 - 3600000,
-    );
   }
-  assert.equal(trafficEnd, boundary - 30 * day);
-  assert.equal(site.ranges["30d"].traffic.reduce((n, t) => n + t.visits, 0), 65);
-  assert.equal(site.mail.hourly[0].hour, site.traffic[0].hour);
-  assert.equal(site.mail.delivered, 5);
-  assert.equal(site.mail.sent, 5);
-  assert.equal(site.mail.failed, 0);
-  assert.equal(site.ranges["7d"].mail.sent, 5);
-  assert.equal(site.ranges["30d"].mail.sent, 6);
-  assert.equal(site.ranges["30d"].mail.failed, 1);
-  assert.equal(site.ranges["7d"].traffic.length, 7);
-  assert.equal(site.ranges["7d"].traffic.at(-2).visits, 9);
-  assert.equal(site.ranges["7d"].traffic.at(-1).views, 10);
-  assert.equal(site.ranges["30d"].traffic.length, 30);
-  assert.equal(
-    site.mail.hourly.reduce((n, r) => n + r.count, 0),
-    5,
-  );
-  assert.deepEqual(site.traffic, [
-    { hour: site.mail.hourly[0].hour, visits: 4, views: 10 },
+  assert.deepEqual(site.history, [
+    {
+      hour: 500000,
+      traffic: { visits: 4, views: 10 },
+      mail: { sent: 5, delivered: 5, failed: 0 },
+    },
   ]);
+  assert.equal(site.traffic, null);
+  assert.equal(site.mail, null);
+  assert.equal(site.ranges["30d"].coverage.mail, 1);
   assert.equal(site.incidents.length, 1);
   assert.ok(site.incidents[0].end);
   assert.equal(attempts, 2);
+  interval = 10;
+  now += hour;
+  await collect(env);
+  const sampled = JSON.parse(
+    db.prepare("SELECT snapshot FROM sites").get().snapshot,
+  );
+  assert.equal(sampled.history.length, 2);
+  assert.equal(sampled.coverage.traffic, 1);
+  assert.equal(sampled.coverage.mail, 1);
+  assert.deepEqual(sampled.unavailable.sort(), ["mail", "traffic"]);
+  interval = 1;
+  now += 720 * hour;
+  await collect(env);
+  const later = JSON.parse(
+    db.prepare("SELECT snapshot FROM sites").get().snapshot,
+  );
+  assert.equal(queries.length, 6);
+  assert.equal(later.history.length, 1);
+  assert.equal(later.history[0].hour, 500721);
   hasMessages = false;
   for (mxHost of [null, "example.si", "cf-bounce.example.si"]) {
     db.exec("DELETE FROM sites");
+    await collect(env);
+    now += hour;
     await collect(env);
     await collect(env);
     const quiet = JSON.parse(
       db.prepare("SELECT snapshot FROM sites").get().snapshot,
     );
     assert.equal(quiet.mailEnabled, mxHost !== null);
-    assert.equal(quiet.mail.sent, 0);
+    assert.equal(quiet.history[0].mail.sent, 0);
+    assert.equal(quiet.mail, null);
     assert.deepEqual(quiet.unavailable, []);
   }
   // A failed expiry lookup keeps the last known date and flags it only once stale.
@@ -344,7 +364,7 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     const prior = JSON.parse(
       db.prepare("SELECT snapshot FROM sites").get().snapshot,
     );
-    prior.synced = null;
+    now += hour;
     prior.expiryChecked = Date.now() - age * day;
     db.prepare("UPDATE sites SET snapshot=?").run(JSON.stringify(prior));
     await collect(env);

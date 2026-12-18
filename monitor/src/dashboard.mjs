@@ -141,7 +141,11 @@ function cards() {
   const online = sites.filter((s) => status(s) === "online");
   const total = sites.length;
   const series = (key, metric) => {
-    if (!total || sites.some((s) => !s[key] || stale(s))) return [];
+    if (
+      !total ||
+      sites.some((s) => !s[key] || stale(s) || s.synced !== sites[0].synced)
+    )
+      return [];
     if (key === "mail" && !sites.some((s) => sent(s) != null)) return [];
     const rows = sites.flatMap((s) =>
       key === "mail" ? s.mail.hourly : s.traffic,
@@ -471,12 +475,14 @@ function details(s) {
     "Last checked": date(s.checked),
     "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason),
     "Domain expiration": s.expires ? date(s.expires) : "Unavailable",
+    "Verified traffic hours": `${s.coverage.traffic} / ${s.coverage.required}`,
+    "Verified email hours": `${s.coverage.mail} / ${s.coverage.required}`,
     [`Visits · ${period}`]: number(siteVisits(s)),
     [`Page views · ${period}`]: number(
       s.traffic ? sum(s.traffic.map((t) => t.views)) : null,
     ),
     [`Sent / delivered / failed · ${period}`]: !s.mail
-      ? "Unavailable"
+      ? "Incomplete data"
       : sent(s) == null
         ? "—"
         : [s.mail.sent, s.mail.delivered, s.mail.failed].join(" / "),
@@ -569,7 +575,9 @@ function render() {
     ? "Checks overdue. Status may be out of date."
     : !sites.length
       ? "No sites discovered yet. Check the scheduled Worker."
-      : "";
+      : page !== "incidents" && sites.some((s) => !s.traffic || !s.mail)
+        ? `Incomplete data for ${period}. Totals appear after ${sites[0].coverage.required} verified hours. See each website for progress.`
+        : "";
 }
 document.addEventListener("click", (e) => {
   const item = e.target.closest("[data-site]"),
@@ -588,7 +596,8 @@ $("#profile").onclick = () =>
     /* HTML */ `<p class="text-sm leading-6">
       ${preview ? "Preview with illustrative data." : "Read-only monitoring via Cloudflare Access."}
       HTTPS checks run every five minutes. Traffic and email data cover the last
-      24 hours, 7 days or 30 days, ending at the last complete hour. Cloudflare
+      24 hours, 7 days or 30 days. Each hour is collected after a ten-minute
+      delay. Totals require every hour to be present and unsampled. Cloudflare
       Web Analytics counts visits and page views for the root and www hostnames,
       excluding detected bots. Visits are not unique people. Email counts
       include new outbound mail from Cloudflare Email Sending and Email Routing,

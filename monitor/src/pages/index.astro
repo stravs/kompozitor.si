@@ -21,14 +21,14 @@ import mark from '../../../public/kompozitor-mark.svg?url';
 <div class="flex items-center gap-4 sm:gap-5"><button id="bell" class="relative rounded-md p-1.5 hover:bg-slate-100" aria-label="Notifications"></button><span class="h-6 border-l border-slate-200"></span><button id="profile" class="size-9 rounded-full bg-[#ece8ff] text-sm font-bold text-violet-700 hover:bg-violet-200" aria-label="Monitor information">AS</button></div>
 </div></header>
 <main class="mx-auto max-w-[1250px] px-4 py-8 sm:px-8 sm:py-10">
-<div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+<div class="mb-6 grid grid-cols-[1fr_auto] items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
   <h1 class="text-[32px] font-bold tracking-[-1.2px]">Overview</h1>
-  <div id="period" role="group" aria-label="Reporting period" class="flex rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold shadow-xs sm:ml-auto [&_button]:rounded-md [&_button]:px-3 [&_button]:py-1 [&_button]:text-slate-500 [&_button:hover]:bg-slate-100 [&_button[aria-pressed=true]]:bg-violet-100 [&_button[aria-pressed=true]]:text-violet-700">
+  <div id="period" role="group" aria-label="Reporting period" class="flex rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold shadow-xs justify-self-center max-md:order-last max-md:col-span-full [&_button]:rounded-md [&_button]:px-3 [&_button]:py-1 [&_button]:text-slate-500 [&_button:hover]:bg-slate-100 [&_button[aria-pressed=true]]:bg-violet-100 [&_button[aria-pressed=true]]:text-violet-700">
     <button aria-pressed="true">24h</button>
     <button aria-pressed="false">7d</button>
     <button aria-pressed="false">30d</button>
   </div>
-  <div class="flex items-center gap-4 text-sm max-sm:w-full max-sm:justify-between">
+  <div class="col-end-[-1] flex items-center justify-self-end gap-4 text-sm max-sm:flex-col-reverse max-sm:gap-1">
     <span id="time" class="text-slate-500"></span>
     <button id="refresh" class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-semibold shadow-xs hover:bg-slate-50">Refresh</button>
   </div>

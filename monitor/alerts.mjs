@@ -39,7 +39,7 @@ function alertFor(site, incident) {
     return [
       "failed",
       "Email delivery failure",
-      `Failed deliveries in the last 24 hours: ${site.mail.failed}\nDetected: ${time(start)}`,
+      `Observed failed deliveries in the last 24 hours: ${site.failedDeliveries ?? site.mail.failed}\nDetected: ${time(start)}`,
     ];
   }
 }

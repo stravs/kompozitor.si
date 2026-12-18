@@ -16,37 +16,50 @@ export function deliveries(groups) {
 }
 
 // Roll up complete hours into consecutive 24-hour blocks ending at the last sync.
-export function analytics(traffic, messages, now) {
+export function analytics(history, now) {
   const end = Math.floor(now / 3600000);
+  const byHour = new Map(history.map((row) => [row.hour, row]));
   function range(days) {
-    const start = end - days * 24;
-    const recent = (row) => row.hour >= start && row.hour < end;
-    const visits = traffic?.filter(recent);
-    const mail = messages?.filter(recent);
-    function series(rows, fields) {
-      if (days === 1) return rows;
-      const bins = Array.from({ length: days }, (_, i) => ({
-        hour: start + i * 24,
+    const required = days * 24;
+    const start = end - required;
+    const rows = Array.from({ length: required }, (_, i) =>
+      byHour.get(start + i),
+    );
+    const coverage = {
+      required,
+      traffic: rows.filter((r) => r?.traffic).length,
+      mail: rows.filter((r) => r?.mail).length,
+    };
+    const step = days === 1 ? 1 : 24;
+    function series(fields, source) {
+      const bins = Array.from({ length: required / step }, (_, i) => ({
+        hour: start + i * step,
         ...fields,
       }));
       for (const row of rows) {
-        const bin = bins[Math.floor((row.hour - start) / 24)];
-        for (const key in fields) bin[key] += row[key];
+        const bin = bins[Math.floor((row.hour - start) / step)];
+        for (const key in fields) bin[key] += row[source][key];
       }
       return bins;
     }
-    return {
-      traffic: visits ? series(visits, { visits: 0, views: 0 }) : null,
-      mail: mail
-        ? {
-            ...deliveries(mail),
-            hourly: series(
-              mail.map(({ hour, count }) => ({ hour, count })),
-              { count: 0 },
-            ),
-          }
-        : null,
-    };
+    const traffic =
+      coverage.traffic === required
+        ? series({ visits: 0, views: 0 }, "traffic")
+        : null;
+    let mail = null;
+    if (coverage.mail === required) {
+      const hourly = series({ sent: 0 }, "mail").map(({ hour, sent }) => ({
+        hour,
+        count: sent,
+      }));
+      mail = { sent: 0, failed: 0, delivered: 0, hourly };
+      for (const row of rows) {
+        mail.sent += row.mail.sent;
+        mail.failed += row.mail.failed;
+        mail.delivered += row.mail.delivered;
+      }
+    }
+    return { coverage, traffic, mail };
   }
   return { ...range(1), ranges: { "7d": range(7), "30d": range(30) } };
 }
@@ -74,7 +87,9 @@ export function update(site, check, now) {
       site.expires != null &&
       site.expires - now <= 30 * day &&
       "Domain renewal due",
-    email: site.mail?.failed > 0 && "Email delivery failure",
+    email:
+      (site.failedDeliveries ?? site.mail?.failed) > 0 &&
+      "Email delivery failure",
     data:
       site.unavailable?.length && "Unavailable: " + site.unavailable.join(", "),
   };

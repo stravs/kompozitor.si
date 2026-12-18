@@ -1,6 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { notify } from "./alerts.mjs";
-import { day, analytics, update } from "./model.mjs";
+import { day, analytics, deliveries, update } from "./model.mjs";
 
 const api = "https://api.cloudflare.com/client/v4";
 async function json(url, options = {}) {
@@ -78,13 +78,11 @@ async function expiry(name, now) {
   if (!Number.isFinite(date)) throw Error("No expiry");
   return date;
 }
-async function metrics(headers, now, query, scope, days = 30) {
-  const boundary = Math.floor(now / 3600000) * 3600000;
-  const timestamp = (t) => new Date(t).toISOString().replace(".000Z", "Z");
+const hourMs = 3600000;
+async function metrics(headers, hour, query, scope) {
   const variables = {
     ...scope,
-    start: timestamp(boundary - days * day),
-    end: timestamp(boundary - 3600000),
+    hour: new Date(hour * hourMs).toISOString().replace(".000Z", "Z"),
   };
   const data = await json(api + "/graphql", {
     headers,
@@ -95,50 +93,53 @@ async function metrics(headers, now, query, scope, days = 30) {
   return data.data.viewer;
 }
 
-async function webAnalytics(headers, now, account, zones) {
+async function webAnalytics(headers, hour, account, zones) {
   if (!account) throw Error("Missing Cloudflare account");
   const hosts = zones
     .filter((z) => z.account?.id === account)
     .flatMap((z) => [z.name, "www." + z.name]);
-  const query = `query($account:string!, $hosts:[string!]!, $start:Time!, $end:Time!) {
+  const query = `query($account:string!, $hosts:[string!]!, $hour:Time!) {
     viewer { accounts(filter:{accountTag:$account}) {
       rows:rumPageloadEventsAdaptiveGroups(limit:10000, filter:{
-        datetimeHour_geq:$start, datetimeHour_leq:$end, requestHost_in:$hosts, bot:0
-      }) { dimensions { requestHost datetimeHour } sum { visits } count }
+        datetimeHour:$hour, requestHost_in:$hosts, bot:0
+      }) { dimensions { requestHost datetimeHour } avg { sampleInterval } sum { visits } count }
     } }
   }`;
-  // Short windows reduce adaptive sampling. 48 hosts × 168 hours < 10,000 rows.
-  const rows = [];
-  for (let offset = 0; offset < 30; offset += 7) {
-    for (let i = 0; i < hosts.length; i += 48) {
-      const { accounts } = await metrics(
-        headers,
-        now - offset * day,
-        query,
-        { account, hosts: hosts.slice(i, i + 48) },
-        Math.min(7, 30 - offset),
-      );
-      rows.push(...accounts[0].rows);
-    }
-  }
-  return rows;
+  const { accounts } = await metrics(headers, hour, query, { account, hosts });
+  return accounts[0].rows;
 }
 
-function trafficFor(name, rows) {
-  const hourly = new Map();
-  for (const { dimensions, sum, count } of rows) {
-    if (
-      dimensions.requestHost !== name &&
-      dimensions.requestHost !== "www." + name
+function verify(rows, hour, interval) {
+  if (
+    !Array.isArray(rows) ||
+    rows.length >= 10000 ||
+    rows.some(
+      (r) =>
+        interval(r) !== 1 ||
+        Date.parse(r.dimensions.datetimeHour) !== hour * hourMs ||
+        !Number.isSafeInteger(r.count) ||
+        r.count < 0,
     )
-      continue;
-    const hour = Date.parse(dimensions.datetimeHour) / 3600000;
-    const bucket = hourly.get(hour) ?? { hour, visits: 0, views: 0 };
-    bucket.visits += sum.visits;
-    bucket.views += count;
-    hourly.set(hour, bucket);
+  )
+    throw Error("Incomplete or sampled analytics");
+}
+
+function trafficFor(name, rows, hour) {
+  const matches = rows.filter(
+    ({ dimensions: d }) =>
+      d.requestHost === name || d.requestHost === "www." + name,
+  );
+  if (rows.length >= 10000) throw Error("Truncated traffic");
+  verify(matches, hour, (r) => r.avg?.sampleInterval);
+  let visits = 0,
+    views = 0;
+  for (const row of matches) {
+    if (!Number.isSafeInteger(row.sum.visits) || row.sum.visits < 0)
+      throw Error("Invalid visits");
+    visits += row.sum.visits;
+    views += row.count;
   }
-  return [...hourly.values()];
+  return { visits, views };
 }
 
 async function hasMailMX(name) {
@@ -160,44 +161,44 @@ async function hasMailMX(name) {
   return false;
 }
 
-async function enrich(site, headers, id, now, traffic) {
-  const tasks = {
-    traffic: traffic.then((rows) => trafficFor(site.name, rows)),
-    mail: metrics(
-      headers,
-      now,
-      `query($zone:string!, $start:Time!, $end:Time!) {
+async function enrich(site, headers, id, now, traffic, hour) {
+  const record = { hour };
+  const tasks = !traffic
+    ? {}
+    : {
+        traffic: traffic.then((rows) => trafficFor(site.name, rows, hour)),
+        mail: metrics(
+          headers,
+          hour,
+          `query($zone:string!, $hour:Time!) {
         viewer { zones(filter:{zoneTag:$zone}) {
           rows:emailSendingAdaptiveGroups(limit:10000,filter:{
-            datetimeHour_geq:$start,datetimeHour_leq:$end,
-            eventType_in:["newEmail","newEmailSending"],isNDR:0,isLastEvent:1
+            datetimeHour:$hour,eventType_in:["newEmail","newEmailSending"],isNDR:0,isLastEvent:1
           }) {
-            dimensions { datetimeHour status } count
+            dimensions { datetimeHour status sampleInterval } count
           }
           routing:emailRoutingAdaptiveGroups(limit:10000,filter:{
-            datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"newEmail",isNDR:0,isLastEvent:1
+            datetimeHour:$hour,eventType:"newEmail",isNDR:0,isLastEvent:1
           }) {
-            dimensions { datetimeHour status } count
+            dimensions { datetimeHour status sampleInterval } count
           }
         } }
       }`,
-      { zone: id },
-    )
-      .then(({ zones }) => [...zones[0].rows, ...zones[0].routing])
-      .then((rows) =>
-        rows.map((r) => ({
-          ...r,
-          hour: Date.parse(r.dimensions.datetimeHour) / 3600000,
-        })),
-      ),
-  };
+          { zone: id },
+        ).then(({ zones }) => {
+          const { rows, routing } = zones[0];
+          verify(rows, hour, (r) => r.dimensions.sampleInterval);
+          verify(routing, hour, (r) => r.dimensions.sampleInterval);
+          return deliveries([...rows, ...routing]);
+        }),
+      };
   site.unavailable = [];
   await Promise.all([
     ...Object.entries(tasks).map(async ([key, result]) => {
       try {
-        site[key] = await result;
+        record[key] = await result;
       } catch {
-        site[key] = null;
+        record[key] = null;
         site.unavailable.push(key);
       }
     }),
@@ -214,18 +215,23 @@ async function enrich(site, headers, id, now, traffic) {
   ]);
   if (!site.expiryChecked || now - site.expiryChecked > 7 * day)
     site.unavailable.push("expires");
-  Object.assign(site, analytics(site.traffic, site.mail, now));
-  site.synced = now;
+  if (traffic) site.history.push(record);
+  site.history = site.history.filter((r) => r.hour > hour - 720);
+  site.failedDeliveries = site.history
+    .filter((r) => r.hour > hour - 24)
+    .reduce((n, r) => n + (r.mail?.failed ?? 0), 0);
+  site.synced = (hour + 1) * hourMs;
+  Object.assign(site, analytics(site.history, site.synced));
 }
 async function snapshots(db) {
   const { results } = await db.prepare("SELECT * FROM sites").all();
   return new Map(
     results.map((row) => {
       const site = JSON.parse(row.snapshot);
-      // Never present legacy zone IP counts as Web Analytics visits.
-      if (site.traffic?.[0]?.visitors != null) {
-        site.traffic = null;
+      // Never serve legacy, potentially sampled snapshots.
+      if (!site.history) {
         site.synced = null;
+        Object.assign(site, analytics([], Date.now()));
       }
       return [row.id, site];
     }),
@@ -239,30 +245,41 @@ export async function collect(env) {
   const zones = await discover(headers);
   const previous = await snapshots(env.DB);
   const now = Date.now();
+  // Allow ten minutes for Cloudflare to ingest the completed hour.
+  const hour = Math.floor((now - 10 * 60000) / hourMs) - 1;
   const trafficByAccount = new Map();
   for (const { id, name, account } of zones) {
     const site = previous.get(id) ?? { name, incidents: [] };
     previous.delete(id);
-    const refresh =
-      !site.synced ||
-      !site.ranges ||
-      Math.floor(now / 3600000) !== Math.floor(site.synced / 3600000);
-    if (refresh && !trafficByAccount.has(account?.id)) {
+    if (!site.history) {
+      site.history = [];
+      site.firstHour = Math.floor(now / hourMs);
+    }
+    const refresh = !site.synced || site.synced < (hour + 1) * hourMs;
+    const collectHour = refresh && hour >= site.firstHour;
+    if (collectHour && !trafficByAccount.has(account?.id)) {
       trafficByAccount.set(
         account?.id,
-        webAnalytics(headers, now, account?.id, zones),
+        webAnalytics(headers, hour, account?.id, zones),
       );
     }
     const [check] = await Promise.all([
       probe(name),
       refresh
-        ? enrich(site, headers, id, now, trafficByAccount.get(account?.id))
+        ? enrich(
+            site,
+            headers,
+            id,
+            now,
+            collectHour && trafficByAccount.get(account?.id),
+            hour,
+          )
         : null,
     ]);
     // Keep DNS subrequests separate from the hourly analytics and RDAP batch.
     if (
       !refresh &&
-      site.mail?.sent === 0 &&
+      site.history.at(-1)?.mail?.sent === 0 &&
       (!site.mxChecked || now - site.mxChecked >= day)
     ) {
       try {
@@ -364,9 +381,14 @@ export default {
       );
     }
     if (new URL(request.url).pathname === "/api/sites")
-      return Response.json([...(await snapshots(env.DB)).values()], {
-        headers: { "Cache-Control": "private, no-store" },
-      });
+      return Response.json(
+        [...(await snapshots(env.DB)).values()].map(
+          ({ history, ...site }) => site,
+        ),
+        {
+          headers: { "Cache-Control": "private, no-store" },
+        },
+      );
     return env.ASSETS.fetch(request);
   },
 };

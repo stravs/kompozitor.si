@@ -35,6 +35,18 @@ export function demo() {
       }));
     }).flat();
   }
+  function demoHistory(total, sent) {
+    const messages = history(mails, sent);
+    return history(visits, total).map(({ hour, count }, i) => ({
+      hour,
+      traffic: { visits: count, views: count * 2 },
+      mail: {
+        sent: messages[i].count,
+        delivered: messages[i].count,
+        failed: 0,
+      },
+    }));
+  }
   return [
     ["arborbled.si", 420, 12, 145, 182],
     ["nature-nook.si", 210, 0, 230, 246],
@@ -48,18 +60,7 @@ export function demo() {
     ms,
     expires: now + days * day,
     mailEnabled: index !== 1,
-    ...analytics(
-      history(visits, total).map(({ hour, count }) => ({
-        hour,
-        visits: count,
-        views: count * 2,
-      })),
-      history(mails, sent).map((row) => ({
-        ...row,
-        dimensions: { status: "delivered" },
-      })),
-      now,
-    ),
+    ...analytics(demoHistory(total, sent), now),
     hours: Array.from({ length: 720 }, (_, i) => ({
       hour: Math.floor(now / 3600000) - 719 + i,
       total: 12,
