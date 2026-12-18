@@ -52,6 +52,8 @@ const expires = (s) =>
       : days(s) === 0
         ? "Today"
         : `${days(s)} day${days(s) === 1 ? "" : "s"}`;
+const sent = (s) =>
+  s.mail?.sent === 0 && !s.mailEnabled ? null : s.mail?.sent;
 const siteVisits = (s) =>
   s.traffic ? sum(s.traffic.map((t) => t.visits)) : null;
 const relative = (t) => {
@@ -138,6 +140,7 @@ function cards() {
   const total = sites.length;
   const series = (key, metric) => {
     if (!total || sites.some((s) => !s[key] || stale(s))) return [];
+    if (key === "mail" && !sites.some((s) => sent(s) != null)) return [];
     const rows = sites.flatMap((s) =>
       key === "mail" ? s.mail.hourly : s.traffic,
     );
@@ -278,7 +281,7 @@ const columns = [
   ["Uptime", "24h"],
   ["Response", (s) => s.ms],
   ["Visits", siteVisits, "24h"],
-  ["Emails sent", (s) => s.mail?.sent, "24h"],
+  ["Emails sent", sent, "24h"],
   ["Domain expires", days],
 ];
 function table() {
@@ -363,7 +366,7 @@ function rows() {
             </td>
             <td>
               <small class="block text-slate-500 md:hidden">Emails · 24h</small
-              >${number(s.mail?.sent)}
+              >${number(sent(s))}
             </td>
             <td>
               <small class="block text-slate-500 md:hidden">Expires</small
@@ -451,9 +454,11 @@ function details(s) {
     "Page views · 24h": number(
       s.traffic ? sum(s.traffic.map((t) => t.views)) : null,
     ),
-    "Sent / delivered / failed · 24h": s.mail
-      ? [s.mail.sent, s.mail.delivered, s.mail.failed].join(" / ")
-      : "Unavailable",
+    "Sent / delivered / failed · 24h": !s.mail
+      ? "Unavailable"
+      : sent(s) == null
+        ? "—"
+        : [s.mail.sent, s.mail.delivered, s.mail.failed].join(" / "),
     Monitoring: "HTTPS / every 5 minutes",
     "Renewal warning": "30 days before expiry",
   };
@@ -554,9 +559,11 @@ $("#profile").onclick = () =>
       HTTPS checks run every five minutes. Traffic and email data cover the last
       24 complete hours. Cloudflare Web Analytics counts visits and page views
       for the root and www hostnames, excluding detected bots. Visits are not
-      unique people. Uptime bars show hourly results: green for all checks
-      passed, amber for failures, red for an active outage and gray for missing
-      data.
+      unique people. Email counts include new outbound mail from Cloudflare
+      Email Sending and Email Routing, not forwards or replies. A dash means no
+      detected mail setup or missing data. Uptime bars show hourly results:
+      green for all checks passed, amber for failures, red for an active outage
+      and gray for missing data.
     </p>`,
   );
 $("#bell").onclick = () =>

@@ -54,6 +54,8 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     },
   };
   const queries = [];
+  let hasMessages = true,
+    mxHost = null;
   let attempts = 0,
     online = false;
   const env = {
@@ -82,7 +84,16 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
             count: 3,
           },
         ];
-        return Response.json({ data: { viewer: { zones: [{ rows }] } } });
+        const routing = [
+          {
+            dimensions: { status: "delivered", datetimeHour: variables.start },
+            count: 2,
+          },
+        ];
+        const zone = hasMessages
+          ? { rows, routing }
+          : { rows: [], routing: [] };
+        return Response.json({ data: { viewer: { zones: [zone] } } });
       }
       const rows = ["example.si", "www.example.si", "other.si"].map(
         (requestHost) => ({
@@ -92,6 +103,21 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
         }),
       );
       return Response.json({ data: { viewer: { accounts: [{ rows }] } } });
+    }
+    if (url.startsWith("https://cloudflare-dns.com/dns-query?")) {
+      const name = new URL(url).searchParams.get("name");
+      return Response.json({
+        Status: 0,
+        Answer: [
+          {
+            type: 15,
+            data:
+              name === mxHost
+                ? "10 route1.mx.cloudflare.net."
+                : "0 mail.example.si.",
+          },
+        ],
+      });
     }
     if (url === "https://example.si/")
       return new Response(null, { status: online ? 200 : 503 });
@@ -117,7 +143,13 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       assert.deepEqual(variables.hosts, ["example.si", "www.example.si"]);
       assert.match(query, /bot:\s*0/);
       assert.match(query, /requestHost_in:\s*\$hosts/);
-    } else assert.match(query, /emailSendingAdaptiveGroups/);
+    } else {
+      assert.match(query, /emailSendingAdaptiveGroups/);
+      assert.match(query, /routing:emailRoutingAdaptiveGroups/);
+      assert.match(query, /eventType:\s*"newEmail"/);
+      assert.match(query, /isNDR:\s*0/);
+      assert.match(query, /isLastEvent:\s*1/);
+    }
     assert.equal(
       Date.parse(variables.end) - Date.parse(variables.start),
       23 * 3600000,
@@ -128,13 +160,30 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     );
   }
   assert.equal(site.mail.hourly[0].hour, site.traffic[0].hour);
-  assert.equal(site.mail.delivered, 3);
+  assert.equal(site.mail.delivered, 5);
+  assert.equal(site.mail.sent, 5);
+  assert.equal(
+    site.mail.hourly.reduce((n, r) => n + r.count, 0),
+    5,
+  );
   assert.deepEqual(site.traffic, [
     { hour: site.mail.hourly[0].hour, visits: 4, views: 10 },
   ]);
   assert.equal(site.incidents.length, 1);
   assert.ok(site.incidents[0].end);
   assert.equal(attempts, 2);
+  hasMessages = false;
+  for (mxHost of [null, "example.si", "cf-bounce.example.si"]) {
+    db.exec("DELETE FROM sites");
+    await collect(env);
+    await collect(env);
+    const quiet = JSON.parse(
+      db.prepare("SELECT snapshot FROM sites").get().snapshot,
+    );
+    assert.equal(quiet.mailEnabled, mxHost !== null);
+    assert.equal(quiet.mail.sent, 0);
+    assert.deepEqual(quiet.unavailable, []);
+  }
 });
 
 import { generateKeyPair, exportJWK, SignJWT } from "jose";

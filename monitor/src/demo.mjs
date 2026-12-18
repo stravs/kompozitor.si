@@ -28,7 +28,7 @@ export function demo() {
   }
   return [
     ["arborbled.si", 420, 12, 145, 182],
-    ["nature-nook.si", 210, 8, 230, 246],
+    ["nature-nook.si", 210, 0, 230, 246],
     ["bton.si", 850, 24, 90, 134],
     ["roseinwinter.com", 340, 6, 14, null],
   ].map(([name, total, sent, days, ms], index) => ({
@@ -43,6 +43,7 @@ export function demo() {
       visits: count,
       views: count * 2,
     })),
+    mailEnabled: index !== 1,
     mail: { sent, delivered: sent, failed: 0, hourly: series(mails, sent) },
     hours: Array.from({ length: 24 }, (_, i) => ({
       hour: Math.floor(now / 3600000) - 23 + i,

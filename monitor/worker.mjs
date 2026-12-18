@@ -104,6 +104,25 @@ function trafficFor(name, rows) {
   return [...hourly.values()];
 }
 
+async function hasMailMX(name) {
+  for (const host of [name, "cf-bounce." + name]) {
+    const result = await json(
+      "https://cloudflare-dns.com/dns-query?type=MX&name=" +
+        encodeURIComponent(host),
+      { headers: { Accept: "application/dns-json" } },
+    );
+    if (![0, 3].includes(result.Status)) throw Error("MX lookup failed");
+    if (
+      result.Answer?.some(
+        (r) =>
+          r.type === 15 && /\sroute\d+\.mx\.cloudflare\.net\.?$/i.test(r.data),
+      )
+    )
+      return true;
+  }
+  return false;
+}
+
 async function enrich(site, headers, id, now, traffic) {
   const tasks = {
     traffic: traffic.then((rows) => trafficFor(site.name, rows)),
@@ -112,14 +131,21 @@ async function enrich(site, headers, id, now, traffic) {
       now,
       `query($zone:string!, $start:Time!, $end:Time!) {
         viewer { zones(filter:{zoneTag:$zone}) {
-          rows:emailSendingAdaptiveGroups(limit:1000,filter:{datetimeHour_geq:$start,datetimeHour_leq:$end}) {
+          rows:emailSendingAdaptiveGroups(limit:1000,filter:{
+            datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"newEmail",isNDR:0,isLastEvent:1
+          }) {
+            dimensions { datetimeHour status } count
+          }
+          routing:emailRoutingAdaptiveGroups(limit:1000,filter:{
+            datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"newEmail",isNDR:0,isLastEvent:1
+          }) {
             dimensions { datetimeHour status } count
           }
         } }
       }`,
       { zone: id },
     )
-      .then(({ zones }) => zones[0].rows)
+      .then(({ zones }) => [...zones[0].rows, ...zones[0].routing])
       .then((rows) => ({
         ...deliveries(rows),
         hourly: rows.map((r) => ({
@@ -183,6 +209,20 @@ export async function collect(env) {
         ? enrich(site, headers, id, now, trafficByAccount.get(account?.id))
         : null,
     ]);
+    // Keep DNS subrequests separate from the hourly analytics and RDAP batch.
+    if (
+      !refresh &&
+      site.mail?.sent === 0 &&
+      (!site.mxChecked || now - site.mxChecked >= day)
+    ) {
+      try {
+        site.mailEnabled = await hasMailMX(name);
+        site.mxChecked = now;
+      } catch {
+        // Unknown is not disabled. Retry on the next scheduled check.
+        delete site.mailEnabled;
+      }
+    }
     update(site, check, now);
     const pending = site.incidents.filter((i) => !i.end && !i.notified);
     if (pending.length && env.TELEGRAM_TOKEN && env.TELEGRAM_CHAT_ID) {
