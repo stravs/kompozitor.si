@@ -1,4 +1,63 @@
 import { analytics, day } from "../model.mjs";
+function demoSearch(name, index, now) {
+  const daily = Array.from({ length: 56 }, (_, i) => {
+    const n = i + index * 6;
+    const impressions = Math.round(
+      160 + i * 3 + 54 * Math.sin(n) + 35 * Math.cos(n * 2.4),
+    );
+    const clicks = Math.round(impressions * (0.05 + 0.016 * Math.sin(n * 1.4)));
+    return {
+      clicks,
+      impressions,
+      ctr: clicks / impressions,
+      position: 11 - i / 12 + Math.cos(n * 1.6),
+    };
+  });
+  const report = {
+    daily,
+    end: new Date(now - 4 * day).toISOString().slice(0, 10),
+  };
+  function totals(rows) {
+    const sum = (key) => rows.reduce((v, r) => v + r[key], 0);
+    const clicks = sum("clicks"),
+      impressions = sum("impressions");
+    return {
+      clicks,
+      impressions,
+      ctr: clicks / impressions,
+      position:
+        rows.reduce((v, r) => v + r.position * r.impressions, 0) / impressions,
+    };
+  }
+  for (const days of [7, 28]) {
+    const current = totals(daily.slice(-days));
+    const brand = name.split(".")[0];
+    const top = (labels) =>
+      labels.map((key, i) => ({
+        keys: [key],
+        clicks: Math.round(current.clicks * [0.41, 0.26, 0.15, 0.08, 0.04][i]),
+      }));
+    report[days] = {
+      current,
+      previous: totals(daily.slice(-days * 2, -days)),
+      ai: { clicks: days, impressions: days * 10, ctr: 0.1 },
+      queries: top([
+        brand,
+        name,
+        brand + " contact",
+        brand + " reviews",
+        brand + " slovenia",
+      ]),
+      pages: top(
+        ["", "about", "contact", "services", "gallery"].map(
+          (path) => "https://" + name + "/" + path,
+        ),
+      ),
+    };
+  }
+  return report;
+}
+
 export function demo() {
   const now = Date.now() - 120000;
   const visits = [
@@ -55,29 +114,7 @@ export function demo() {
   ].map(([name, total, sent, days, ms], index) => ({
     name,
     search: {
-      end: new Date(now - 4 * day).toISOString().slice(0, 10),
-      ...Object.fromEntries(
-        [7, 28].map((days) => [
-          days,
-          {
-            current: {
-              clicks: days * 5,
-              impressions: days * 100,
-              ctr: 0.05,
-              position: 7.3,
-            },
-            previous: {
-              clicks: days * 4,
-              impressions: days * 100,
-              ctr: 0.04,
-              position: 8.1,
-            },
-            ai: { clicks: days, impressions: days * 10, ctr: 0.1 },
-            queries: [{ keys: [name.split(".")[0]], clicks: days * 2 }],
-            pages: [{ keys: [`https://${name}/`], clicks: days * 3 }],
-          },
-        ]),
-      ),
+      ...demoSearch(name, index, now),
     },
     checked: now,
     synced: now,

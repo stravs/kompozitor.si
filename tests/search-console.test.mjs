@@ -34,9 +34,22 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
     );
     assert.ok(regex.test("http://www.shop.example.com/"));
     assert.ok(!regex.test("https://shop.example.com.evil/"));
+    if (body.dimensions?.[0] === "date") {
+      assert.equal(body.startDate, "2026-10-22");
+      assert.equal(body.endDate, "2026-12-16");
+      return Response.json({
+        rows: [
+          { keys: [body.endDate], clicks: 4 },
+          { keys: [body.startDate], clicks: 0 },
+        ],
+      });
+    }
     if (body.scope === "generativeAi") {
-      if (body.startDate === "2026-12-10") return new Response(null, { status: 403 });
-      return Response.json({ rows: [{ clicks: 1, impressions: 10, ctr: 0.1 }] });
+      if (body.startDate === "2026-12-10")
+        return new Response(null, { status: 403 });
+      return Response.json({
+        rows: [{ clicks: 1, impressions: 10, ctr: 0.1 }],
+      });
     }
     return Response.json({
       rows: [
@@ -54,6 +67,10 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
   await syncSearch(site, secret, now);
   assert.equal(site.search.end, "2026-12-16");
   assert.equal(site.search[7].current.clicks, 4);
+  assert.equal(site.search.daily.length, 56);
+  assert.equal(site.search.daily[0].clicks, 0);
+  assert.equal(site.search.daily[54], null);
+  assert.equal(site.search.daily[55].clicks, 4);
   assert.equal(site.search[7].ai, null);
   assert.equal(site.search[28].ai.clicks, 1);
   assert.equal(site.search[28].current.clicks, 4);

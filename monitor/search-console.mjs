@@ -13,7 +13,8 @@ async function post(url, options) {
 
 async function accessToken(secret) {
   const { client_id, client_secret, refresh_token } = JSON.parse(secret);
-  if (!client_id || !client_secret || !refresh_token) throw Error("Missing OAuth credentials");
+  if (!client_id || !client_secret || !refresh_token)
+    throw Error("Missing OAuth credentials");
   const result = await post("https://oauth2.googleapis.com/token", {
     body: new URLSearchParams({
       grant_type: "refresh_token",
@@ -47,38 +48,46 @@ export async function syncSearch(site, secret, now) {
     );
     const date = (offset) =>
       new Date(today - (4 + offset) * day).toISOString().slice(0, 10);
+    async function query(days, options = {}, offset = 0) {
+      const result = await post(endpoint, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          type: "web",
+          dataState: "final",
+          startDate: date(offset + days - 1),
+          endDate: date(offset),
+          dimensionFilterGroups: [{ filters: [filter] }],
+          ...options,
+        }),
+      });
+      return result.rows ?? [];
+    }
     async function range(days) {
-      async function query(options = {}, offset = 0) {
-        const result = await post(endpoint, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            type: "web",
-            dataState: "final",
-            startDate: date(offset + days - 1),
-            endDate: date(offset),
-            dimensionFilterGroups: [{ filters: [filter] }],
-            ...options,
-          }),
-        });
-        return result.rows ?? [];
-      }
       const total = (rows) =>
         rows[0] ?? { clicks: 0, impressions: 0, ctr: null, position: null };
       const [current, previous, ai, queries, pages] = await Promise.all([
-        query().then(total),
-        query({}, days).then(total),
-        query({ scope: "generativeAi" })
+        query(days).then(total),
+        query(days, {}, days).then(total),
+        query(days, { scope: "generativeAi" })
           .then(total)
           .catch(() => null),
-        query({ dimensions: ["query"], rowLimit: 5 }),
-        query({ dimensions: ["page"], rowLimit: 5 }),
+        query(days, { dimensions: ["query"], rowLimit: 5 }),
+        query(days, { dimensions: ["page"], rowLimit: 5 }),
       ]);
       return { current, previous, ai, queries, pages };
     }
+    const rows = await query(56, { dimensions: ["date"] }).catch(() => []);
+    const daily = new Map(
+      rows.map(({ keys, ...metrics }) => [keys[0], metrics]),
+    );
     site.search = {
+      daily: Array.from(
+        { length: 56 },
+        (_, i) => daily.get(date(55 - i)) ?? null,
+      ),
       attempt: now,
       end: date(0),
       7: await range(7),

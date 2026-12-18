@@ -19,6 +19,7 @@ import {
   SlidersHorizontal,
 } from "lucide";
 import { day } from "../model.mjs";
+import { searchChart, value } from "./search-chart.mjs";
 
 const $ = (s) => document.querySelector(s);
 const icon = (node, size = 17, cls = "") =>
@@ -137,13 +138,16 @@ function spark(values, color, id) {
     />
   </svg>`;
 }
-function cards() {
-  const online = sites.filter((s) => status(s) === "online");
-  const total = sites.length;
+function cards(site) {
+  const group = site ? [site] : sites;
+  const checks = site ? sum(site.hours.map((h) => h.total)) : 0;
+  const passed = site ? sum(site.hours.map((h) => h.ok)) : 0;
+  const online = group.filter((s) => status(s) === "online");
+  const total = group.length;
   const series = (key, metric) => {
-    const sources = key === "mail" ? sites.filter((s) => !s.parent) : sites;
+    const sources = key === "mail" ? group.filter((s) => !s.parent) : group;
     if (!sources.length || sources.some((s) => !s[key] || stale(s))) return [];
-    if (key === "mail" && !sites.some((s) => sent(s) != null)) return [];
+    if (key === "mail" && !group.some((s) => sent(s) != null)) return [];
     const groups = sources.map((s) =>
       key === "mail" ? s.mail.hourly : s.traffic,
     );
@@ -157,9 +161,16 @@ function cards() {
     ? Math.round(sum(online.map((s) => s.ms)) / online.length)
     : null;
   const history = hours().map((hour) => {
-    const rows = sites.flatMap((s) => s.hours).filter((h) => h.hour === hour);
+    const rows = group.flatMap((s) => s.hours).filter((h) => h.hour === hour);
     return sum(rows.map((r) => r.ms || 0)) / sum(rows.map((r) => r.ok)) || 0;
   });
+  const percentage = site
+    ? checks
+      ? (100 * passed) / checks
+      : null
+    : total
+      ? (100 * online.length) / total
+      : 0;
   const ring = /* HTML */ `<svg
     viewBox="0 0 44 44"
     class="size-[50px] -rotate-90"
@@ -182,7 +193,7 @@ function cards() {
       stroke-width="5"
       fill="none"
       stroke-linecap="round"
-      stroke-dasharray="${total ? (100 * online.length) / total : 0} 100"
+      stroke-dasharray="${percentage ?? 0} 100"
     />
   </svg>`;
   const bars = /* HTML */ `<svg
@@ -204,10 +215,14 @@ function cards() {
     [
       Globe,
       "bg-emerald-50 text-emerald-600",
-      "Websites online",
-      `${online.length} ${unit("/ " + total)}`,
+      site ? "Uptime" : "Websites online",
+      site
+        ? percentage == null
+          ? "—"
+          : Number(percentage.toFixed(2)) + "%"
+        : `${online.length} ${unit("/ " + total)}`,
       ring,
-      "Latest status",
+      site ? period : "Latest status",
     ],
     [
       Users,
@@ -228,10 +243,10 @@ function cards() {
     [
       Timer,
       "bg-orange-50 text-orange-500",
-      "Avg. response",
+      site ? "Response" : "Avg. response",
       number(speed) + " " + unit("ms"),
       bars,
-      "Online sites, latest check",
+      site ? "Latest check" : "Online sites, latest check",
     ],
   ]
     .map(
@@ -360,6 +375,7 @@ function table() {
     </div>
   </section>`;
 }
+const siteURL = (s) => "#websites/" + encodeURIComponent(s.name);
 function rows() {
   const list = sites.filter(
     (s) =>
@@ -378,11 +394,15 @@ function rows() {
       .map(
         (s) =>
           /* HTML */ `<tr
-            data-site="${sites.indexOf(s)}"
+            data-site
             class="cursor-pointer border-b border-[#eceef3] font-medium last:border-0 hover:bg-violet-50/50 md:[&_td]:px-3 md:[&_td]:py-[17px] max-md:grid max-md:grid-cols-3 max-md:items-center max-md:px-5 max-md:py-4 max-md:gap-y-3 max-md:border-t max-md:border-b-0 max-md:[&_td:first-child]:col-span-2 max-md:[&_td:nth-child(2)]:justify-self-end max-md:[&_td:nth-child(3)]:hidden max-md:[&_td:nth-child(4)]:hidden max-md:[&_td:last-child]:hidden"
           >
             <td>
-              <button class="md:ml-3 font-semibold">${escape(s.name)}</button>
+              <a
+                href="${siteURL(s)}"
+                class="md:ml-3 font-semibold hover:underline"
+                >${escape(s.name)}</a
+              >
             </td>
             <td>${badge(s)}</td>
             <td>${uptime(s)}</td>
@@ -434,10 +454,8 @@ function incidents(items, compact = false) {
                   (days(s) > 0 ? "expires in " : "") +
                   expires(s).toLowerCase()
                 : escape(reason);
-        return /* HTML */ `<button
-          ${compact ? "disabled" : ""}
-          data-site="${sites.indexOf(s)}"
-          class="flex w-full disabled:cursor-default items-center gap-3 border-t border-slate-100 px-5 py-4 text-left text-sm hover:bg-slate-50 sm:px-6"
+        return /* HTML */ `<${compact ? "div" : `a href="${siteURL(s)}"`}
+          class="flex w-full items-center gap-3 border-t border-slate-100 px-5 py-4 text-left text-sm hover:bg-slate-50 sm:px-6"
         >
           <span
             class="grid size-9 shrink-0 place-items-center rounded-full ${color}"
@@ -455,7 +473,7 @@ function incidents(items, compact = false) {
               >${relative(start)}</span
             ></span
           >${compact ? "" : icon(ChevronRight, 16, "text-slate-400")}
-        </button>`;
+        </${compact ? "div" : "a"}>`;
       })
       .join("") ||
     '<p class="p-6 text-sm text-slate-500">No incidents to show.</p>'
@@ -526,38 +544,47 @@ function googleClicks(report) {
   return `${number(clicks)} <small class="text-slate-500">${change == null ? "" : `${change > 0 ? "+" : ""}${change}%`}${report.failed ? " stale" : ""}</small>`;
 }
 
+let searchDays = 28,
+  metric = "clicks";
 function googleSearch(report) {
   if (!report?.end)
     return report?.failed
       ? "Sync failed. Check property access."
       : "No Search Console data yet.";
-  const ctr = (row) =>
-    row?.ctr == null ? "—" : `${(row.ctr * 100).toFixed(2)}%`;
-  const metrics = (row) =>
-    `<td>${number(row?.clicks)}</td><td>${number(row?.impressions)}</td><td>${ctr(row)}</td><td>${row?.position?.toFixed(1) ?? "—"}</td>`;
-  const top = (label, rows) =>
-    `<h4 class="mt-3 font-semibold">${label} by clicks</h4>${rows.map((row) => `<div class="flex justify-between gap-3"><span class="min-w-0 break-all">${escape(row.keys[0])}</span><span>${number(row.clicks)}</span></div>`).join("") || "No results"}`;
-  return `<p class="${muted}">${report.failed ? "Last sync failed. Showing saved data. " : ""}Through ${escape(report.end)} (Pacific time). Google AI is included in current totals. A dash means unavailable.</p>
-    ${[7, 28]
-      .map((days) => {
-        const { current, previous, ai, queries, pages } = report[days];
-        return `<details class="mt-3" ${days === 7 ? "open" : ""}>
-        <summary class="cursor-pointer font-semibold">${days} days</summary>
-        <div class="overflow-x-auto"><table class="my-2 w-full text-right text-xs whitespace-nowrap [&_td]:p-1 [&_th]:p-1">
-          <thead><tr><th></th><th>Clicks</th><th>Impressions</th><th>CTR</th><th>Avg. position</th></tr></thead>
-          <tbody><tr><th class="text-left">Current</th>${metrics(current)}</tr>
-          <tr><th class="text-left">Previous</th>${metrics(previous)}</tr>
-          <tr><th class="text-left">Google AI</th>${metrics(ai)}</tr></tbody></table></div>
-        ${top("Top queries", queries)}${top("Top pages", pages)}
-      </details>`;
-      })
-      .join("")}`;
+  const { ai, queries, pages } = report[searchDays];
+  function top(label, rows, color) {
+    const max = Math.max(1, ...rows.map((row) => row.clicks));
+    return `<div class="min-w-0"><h3 class="mb-4 font-semibold">${label} by clicks</h3>
+      ${
+        rows
+          .map(
+            ({ keys, clicks }) => `<div class="mt-3">
+        <div class="mb-1 flex justify-between gap-3"><span class="truncate" title="${escape(keys[0])}">${escape(keys[0])}</span><strong>${number(clicks)}</strong></div>
+        <div class="h-1.5 rounded-full bg-slate-100"><div class="h-full rounded-full ${color}" style="width:${(100 * clicks) / max}%"></div></div>
+      </div>`,
+          )
+          .join("") || "No results"
+      }</div>`;
+  }
+  return `<div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="${muted}">${report.failed ? "Last sync failed. Showing saved data. " : ""}Through ${escape(report.end)} (Pacific time)</p>
+      <div class="flex rounded-lg border border-slate-200 p-1">${[7, 28].map((d) => `<button data-days="${d}" aria-pressed="${d === searchDays}" class="rounded-md px-3 py-1 font-semibold text-slate-500 aria-pressed:bg-violet-100 aria-pressed:text-violet-700">${d} days</button>`).join("")}</div>
+    </div>
+    ${searchChart(report, searchDays, metric)}
+    <div class="flex flex-wrap gap-x-6 gap-y-1 rounded-xl bg-slate-50 p-4">
+      <strong>Google AI</strong><span>${number(ai?.clicks)} clicks</span><span>${number(ai?.impressions)} impressions</span><span>${value("ctr", ai?.ctr)} CTR</span>
+      <span class="${muted}">Included in totals. A dash means unavailable.</span>
+    </div>
+    <div class="mt-6 grid gap-6 md:grid-cols-2 md:gap-10">
+      ${top("Top queries", queries, "bg-violet-500")}
+      ${top("Top pages", pages, "bg-teal-500")}
+    </div>`;
 }
 
 function details(s) {
   const info = {
     "Last checked": date(s.checked),
-    "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason),
+    "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason ?? "Offline"),
     "Domain expiration": s.expires ? date(s.expires) : "Unavailable",
     "Traffic source": s.liveTraffic
       ? "Cloudflare Web Analytics (live)"
@@ -571,7 +598,6 @@ function details(s) {
     "Stored email hours": s.parent
       ? "—"
       : `${s.coverage.mail} / ${s.coverage.required}`,
-    [`Visits · ${period}`]: number(siteVisits(s)),
     [`Page views · ${period}`]: number(
       s.traffic ? sum(s.traffic.map((t) => t.views)) : null,
     ),
@@ -585,46 +611,48 @@ function details(s) {
     Monitoring: "HTTPS / every 5 minutes",
     "Renewal warning": "30 days before expiry",
   };
-  modal(
-    escape(s.name),
-    /* HTML */ `<div class="mb-5 flex items-center justify-between">
-        ${badge(s)}<a
-          class="${violet} text-sm font-semibold"
-          target="_blank"
-          rel="noopener noreferrer"
-          href="https://${escape(s.name)}/"
-          >Open website</a
-        >
-      </div>
-      <dl class="space-y-3 text-sm">
-        ${Object.entries(info)
-          .map(
-            ([k, v]) =>
-              `<div class="flex justify-between gap-3"><dt class="text-slate-500">${k}</dt><dd class="text-right font-semibold">${v}</dd></div>`,
-          )
-          .join("")}
-      </dl>
-      <h3 class="mt-6 mb-3 font-semibold">AI traffic · ${period}</h3>
-      <div id="ai-traffic" aria-live="polite" class="text-sm">
-        Loading AI traffic…
-      </div>
-      <h3 class="mt-6 mb-3 font-semibold">Google Search Console</h3>
-      <div class="text-sm">${googleSearch(s.search)}</div>
-      <h3 class="mt-6 mb-3 font-semibold">Recent incidents</h3>
-      <div class="-mx-5">
+  const section = (name, body) => `<section class="${panel} p-5 sm:p-6">
+    <h2 class="${heading} mb-4">${name}</h2>${body}</section>`;
+  return `<div class="flex flex-wrap items-center gap-3">
+    ${badge(s)}
+    <span class="${muted}">Checked ${relative(s.checked)}</span>
+    <a class="${violet} ml-auto text-sm font-semibold hover:underline"
+       target="_blank" rel="noopener noreferrer" href="https://${escape(s.name)}/">Open website</a>
+  </div>
+  ${cards(s)}
+  <div class="grid gap-6 lg:grid-cols-2">
+    ${section(
+      "Monitoring",
+      `<div class="mb-4 [&>div]:w-full">${uptime(s)}</div>
+      <dl class="space-y-2 text-sm">${Object.entries(info)
+        .map(
+          ([k, v]) =>
+            `<div class="flex justify-between gap-3"><dt class="text-slate-500">${k}</dt><dd class="text-right font-semibold">${v}</dd></div>`,
+        )
+        .join("")}</dl>`,
+    )}
+    <div class="grid min-w-0 content-start gap-6">
+      ${section("AI traffic · " + period, '<div id="ai-traffic" aria-live="polite" class="text-sm">Loading AI traffic…</div>')}
+      <section class="${panel}">
+        <h2 class="${heading} p-5">Incident history</h2>
         ${incidents(
-          events.filter((e) => e.site === s && !e.end),
+          events.filter((e) => e.site === s),
           true,
         )}
-      </div>`,
-  );
-  showAI(dialog.querySelector("#ai-traffic"), s.name, period);
+      </section>
+    </div>
+  </div>
+  ${section("Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}`;
 }
 function render() {
-  page = Object.hasOwn(pages, location.hash.slice(1))
-    ? location.hash.slice(1)
-    : "overview";
+  const detail = location.hash.startsWith("#websites/");
+  const route = location.hash.slice(1);
+  page = detail ? "websites" : Object.hasOwn(pages, route) ? route : "overview";
   sites = snapshots.map(periodSite);
+  const selected = detail && sites.find((s) => siteURL(s) === location.hash);
+  $("#back").hidden = !detail;
+  $("h1").parentElement.toggleAttribute("data-site-page", detail);
+  $("#time").hidden = detail;
   $("#period").classList.toggle("hidden", page === "incidents");
   $("#period")
     .querySelectorAll("button")
@@ -634,7 +662,9 @@ function render() {
         String(button.textContent === period),
       ),
     );
-  $("h1").textContent = title(page);
+  const label = detail ? (selected?.name ?? "Website not found") : title(page);
+  $("h1").textContent = label;
+  document.title = label + " · Kompozitor Monitor";
   events = sites
     .flatMap((site) => site.incidents.map((i) => ({ ...i, site })))
     .sort((a, b) => Number(!!a.end) - Number(!!b.end) || b.start - a.start);
@@ -654,11 +684,32 @@ function render() {
     (count
       ? '<span class="absolute top-1 right-1 size-2.5 rounded-full border-2 border-white bg-red-500"></span>'
       : "");
-  $("#content").innerHTML =
-    (page === "overview" ? cards() : "") +
-    (page !== "incidents" ? table() : "") +
-    (page !== "websites" ? log() : "");
-  if ($("tbody")) {
+  $("#content").innerHTML = detail
+    ? selected
+      ? details(selected)
+      : "<p>This website is not monitored.</p>"
+    : (page === "overview" ? cards() : "") +
+      (page !== "incidents" ? table() : "") +
+      (page !== "websites" ? log() : "");
+  if (selected) {
+    showAI($("#ai-traffic"), selected.name, period);
+    const google = $("#google-search");
+    google.onclick = (event) => {
+      const button = event.target.closest("[data-metric], [data-days]");
+      if (!button) return;
+      if (button.dataset.metric) metric = button.dataset.metric;
+      else searchDays = Number(button.dataset.days);
+      google.innerHTML = googleSearch(selected.search);
+      google
+        .querySelector(
+          button.dataset.metric
+            ? "[data-metric][aria-pressed=true]"
+            : "[data-days][aria-pressed=true]",
+        )
+        .focus({ preventScroll: true });
+    };
+  }
+  if ($("select")) {
     rows();
     $("select").onchange = (e) => {
       filter = e.target.value;
@@ -669,29 +720,31 @@ function render() {
       rows();
     };
   }
-  $("#time").textContent = sites.length
+  const visible = detail ? (selected ? [selected] : []) : sites;
+  $("#time").textContent = visible.length
     ? (preview ? "Sample data · " : "") +
       "Updated " +
-      relative(Math.min(...sites.map((s) => s.checked)))
+      relative(Math.min(...visible.map((s) => s.checked)))
     : "";
   const missing = [
-    sites.some((s) => !s.traffic) && "traffic",
-    sites.some((s) => !s.parent && !s.mail) && "email",
+    visible.some((s) => !s.traffic) && "traffic",
+    visible.some((s) => !s.parent && !s.mail) && "email",
   ]
     .filter(Boolean)
     .join(" and ");
-  $("#notice").textContent = sites.some(stale)
+  $("#notice").textContent = visible.some(stale)
     ? "Checks overdue. Status may be out of date."
-    : !sites.length
+    : !sites.length && !detail
       ? "No sites discovered yet. Check the scheduled Worker."
       : page !== "incidents" && missing
-        ? `Incomplete ${missing} data for ${period}. Stored totals need ${sites[0].coverage.required} verified hours. See each website for progress.`
+        ? `Incomplete ${missing} data for ${period}. Stored totals need ${visible[0].coverage.required} verified hours. ${detail ? "See Monitoring for progress." : "See each website for progress."}`
         : "";
 }
 document.addEventListener("click", (e) => {
   const item = e.target.closest("[data-site]"),
     column = e.target.closest("[data-sort]");
-  if (item && !item.disabled) details(sites[item.dataset.site]);
+  if (item && !e.target.closest("a")) item.querySelector("a").click();
+  if (e.target.closest("dialog a")) dialog.close();
   if (column) {
     direction = sort === column.dataset.sort ? -direction : 1;
     sort = column.dataset.sort;
@@ -758,8 +811,7 @@ $("#period").onclick = (e) => {
 };
 refresh.onclick = load;
 window.onhashchange = () => {
-  filter = "all";
-  search = "";
+  window.scrollTo(0, 0);
   render();
 };
 setInterval(() => {
