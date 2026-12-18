@@ -18,28 +18,28 @@ import mark from '../../../public/kompozitor-mark.svg?url';
 </head>
 <body class="min-h-screen bg-[#f7f8fb] text-[#191c2c] antialiased [font-family:'Instrument_Sans_Variable',sans-serif] [&_button]:cursor-pointer [&_button]:transition-colors [&_svg]:shrink-0">
 <header class="border-b border-slate-200 bg-white">
-<div class="mx-auto flex max-w-[1250px] flex-wrap items-center justify-between px-4 sm:px-8">
-<a href="#overview" class="flex h-[74px] items-center gap-2 text-[17px] font-medium tracking-tight text-slate-500 sm:text-[19px] [&_img]:h-auto [&_img]:w-28 sm:[&_img]:w-36"><Logo />Monitor</a>
-<nav class="order-last flex h-12 w-full justify-center gap-6 sm:gap-9 md:order-none md:h-[74px] md:w-auto" aria-label="Main"></nav>
-<div class="flex items-center gap-4 sm:gap-5"><button id="bell" class="relative rounded-md p-1.5 hover:bg-slate-100" aria-label="Notifications"></button><span class="h-6 border-l border-slate-200"></span><button id="profile" class="size-9 rounded-full bg-[#ece8ff] text-sm font-bold text-violet-700 hover:bg-violet-200" aria-label="Monitor information">AS</button></div>
+<div class="mx-auto flex max-w-[1250px] items-center justify-between px-4 sm:px-8">
+<a href="#overview" aria-label="Kompozitor Monitor" class="flex h-16 items-center"><img src={mark} alt="" class="size-8 sm:hidden" /><span class="hidden sm:block [&_img]:h-auto [&_img]:w-32"><Logo /></span></a>
+<nav class="flex h-16 gap-1 sm:gap-4" aria-label="Main"></nav>
+<div class="flex items-center gap-2 sm:gap-4"><button id="bell" class="relative rounded-md p-1.5 hover:bg-slate-100" aria-label="Notifications"></button><span class="h-6 border-l border-slate-200"></span><button id="profile" class="size-9 rounded-full bg-[#ece8ff] text-sm font-bold text-violet-700 hover:bg-violet-200" aria-label="Monitor information">AS</button></div>
 </div></header>
-<main class="mx-auto max-w-[1250px] px-4 py-8 sm:px-8 sm:py-10">
-<a id="back" hidden href="#websites" class="mb-3 w-fit text-sm font-semibold text-violet-700 hover:underline [&:not([hidden])]:block">All websites</a>
-<div class="group mb-6 grid grid-cols-[1fr_auto] items-center gap-3 md:grid-cols-[1fr_auto_1fr]">
-  <h1 class="max-md:group-data-site-page:col-span-full min-w-0 text-[26px] [overflow-wrap:anywhere] sm:text-[32px] font-bold tracking-[-1.2px]">Overview</h1>
-  <div id="period" role="group" aria-label="Reporting period" class="flex rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold shadow-xs justify-self-center max-md:order-last max-md:col-span-full max-md:group-data-site-page:justify-self-start max-md:group-data-site-page:order-none max-md:group-data-site-page:col-auto [&_button]:rounded-md [&_button]:px-3 [&_button]:py-1 [&_button]:text-slate-500 [&_button:hover]:bg-slate-100 [&_button[aria-pressed=true]]:bg-violet-100 [&_button[aria-pressed=true]]:text-violet-700">
+<main class="mx-auto max-w-[1250px] px-4 py-5 sm:px-8 sm:py-6">
+<div class="mb-5 flex flex-wrap items-center gap-3">
+  <a id="back" hidden href="#websites" title="All websites" aria-label="All websites" class="rounded-lg p-2 text-violet-700 hover:bg-violet-100"></a>
+  <h1 class="sr-only">Overview</h1>
+  <div id="period" role="group" aria-label="Reporting period" class="flex rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold shadow-xs [&_button]:rounded-md [&_button]:px-3 [&_button]:py-1 [&_button]:text-slate-500 [&_button:hover]:bg-slate-100 [&_button[aria-pressed=true]]:bg-violet-100 [&_button[aria-pressed=true]]:text-violet-700">
     <button aria-pressed="true">24h</button>
     <button aria-pressed="false">7d</button>
     <button aria-pressed="false">30d</button>
   </div>
-  <div class="col-end-[-1] flex items-center justify-self-end gap-4 text-sm max-sm:flex-col-reverse max-sm:gap-1">
-    <span id="time" class="text-slate-500"></span>
-    <button id="refresh" class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3.5 py-2 font-semibold shadow-xs hover:bg-slate-50">Refresh</button>
+  <div class="ml-auto flex items-center gap-2 text-xs sm:text-sm">
+    <span id="time" title="Last checked" class="text-slate-500"></span>
+    <button id="refresh" title="Refresh" aria-label="Refresh" class="rounded-lg border border-slate-200 bg-white p-2.5 shadow-xs hover:text-violet-700"></button>
   </div>
 </div>
 <div role="status" id="notice"></div>
 <div id="content" class="grid min-w-0 gap-6">Loading websites…</div>
-<footer class="mt-7 flex justify-between text-xs font-medium text-slate-500"><span>Kompozitor Monitor</span><span id="mode"></span></footer>
+<footer id="mode" class="mt-4 text-right text-xs text-slate-500"></footer>
 </main>
 <dialog class="m-auto w-[94vw] max-w-lg rounded-2xl bg-white p-6 text-inherit shadow-2xl backdrop:bg-slate-950/30"></dialog>
 <script>

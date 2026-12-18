@@ -15,7 +15,9 @@ function demoSearch(name, index, now) {
   });
   const report = {
     daily,
-    end: new Date(now - 4 * day).toISOString().slice(0, 10),
+    end: new Intl.DateTimeFormat("sv-SE", {
+      timeZone: "America/Los_Angeles",
+    }).format(now - day),
   };
   function totals(rows) {
     const sum = (key) => rows.reduce((v, r) => v + r[key], 0);
@@ -56,6 +58,20 @@ function demoSearch(name, index, now) {
       ),
     };
   }
+  const series = daily.slice(-48).map(({ clicks, impressions, position }) => {
+    clicks = Math.round(clicks / 18);
+    impressions = Math.round(impressions / 18);
+    return { clicks, impressions, position, ctr: clicks / impressions };
+  });
+  report["24h"] = {
+    series,
+    end: Math.floor(now / 3600000) * 3600000,
+    current: totals(series.slice(24)),
+    previous: totals(series.slice(0, 24)),
+    ai: { clicks: 1, impressions: 10, ctr: 0.1 },
+    queries: [{ keys: [name], clicks: 3, position: 2 }],
+    pages: [{ keys: ["https://" + name + "/"], clicks: 5 }],
+  };
   return report;
 }
 

@@ -479,7 +479,10 @@ export async function collect(env) {
   ];
   const byName = new Map();
   // Spread Google requests across checks, outside the hourly analytics batch.
-  let searchPending = Boolean(env.GSC_OAUTH);
+  const lastSearch = (id) => previous.get(id)?.search?.attempt ?? 0;
+  const searchDue = env.GSC_OAUTH && sites
+    .filter(({ id }) => now - lastSearch(id) >= hourMs)
+    .sort((a, b) => lastSearch(a.id) - lastSearch(b.id))[0];
   for (const { id, name, account, parent } of sites) {
     const site = previous.get(id) ?? { name, incidents: [] };
     previous.delete(id);
@@ -550,12 +553,7 @@ export async function collect(env) {
       }
     }
     if (!env.GSC_OAUTH) delete site.search;
-    else if (
-      searchPending &&
-      !refresh &&
-      (!site.search || now - site.search.attempt >= day)
-    ) {
-      searchPending = false;
+    else if (searchDue?.id === id && !refresh) {
       await syncSearch(site, env.GSC_OAUTH, now);
     }
     await env.DB.prepare("INSERT OR REPLACE INTO sites VALUES (?,?)")

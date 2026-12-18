@@ -12,8 +12,10 @@ export function value(key, n) {
   return n.toLocaleString("en-US");
 }
 
-export function searchChart(report, days, metric) {
-  const { current, previous } = report[days];
+export function searchChart(report, period, metric) {
+  const hourly = period === "24h";
+  const days = hourly ? 24 : Number(period);
+  const { current, previous, series, end } = report[period];
   const controls = `<div class="my-5 grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-4">${Object.entries(
     labels,
   )
@@ -26,14 +28,14 @@ export function searchChart(report, days, metric) {
     </button>`,
     )
     .join("")}</div>`;
-  const data = (report.daily ?? [])
+  const data = (hourly ? series : (report.daily ?? []))
     .slice(-2 * days)
     .map((row) => row?.[metric]);
   const points = data.filter((v) => v != null);
   if (!points.length)
     return (
       controls +
-      '<p class="py-4 text-sm text-slate-500">Daily data unavailable for this period.</p>'
+      '<p class="py-4 text-sm text-slate-500">Data unavailable for this period.</p>'
     );
   const rank = metric === "position";
   const counts = metric === "clicks" || metric === "impressions";
@@ -48,8 +50,17 @@ export function searchChart(report, days, metric) {
     month: "short",
     timeZone: "UTC",
   });
+  const clock = new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Los_Angeles",
+  });
   const date = (i) =>
-    format.format(Date.parse(report.end) + (i - days + 1) * 86400000);
+    hourly
+      ? clock.format(end + (i - days) * 3600000)
+      : format.format(Date.parse(report.end) + (i - days + 1) * 86400000);
   const daily = data.slice(days),
     prior = data.slice(0, days);
   // Start a new path after missing dates rather than interpolating across gaps.
@@ -71,7 +82,7 @@ export function searchChart(report, days, metric) {
     <span class="flex items-center gap-2"><span class="w-6 border-t-[3px] border-violet-600"></span>${date(0)} – ${date(days - 1)}</span>
     <span class="flex items-center gap-2"><span class="w-6 border-t-2 border-dashed border-teal-500"></span>${date(-days)} – ${date(-1)}</span>
     ${rank ? "Lower position numbers rank higher." : ""}</div>
-    <div class="relative mt-9 mr-4 mb-14 ml-16 h-44 text-xs text-slate-500 sm:h-56" role="group" aria-label="Daily ${labels[metric]}">
+    <div class="relative mt-9 mr-4 mb-14 ml-16 h-44 text-xs text-slate-500 sm:h-56" role="group" aria-label="${hourly ? "Hourly" : "Daily"} ${labels[metric]}">
       ${ticks}
       <svg aria-hidden="true" viewBox="0 0 1000 180" preserveAspectRatio="none" class="absolute inset-0 size-full overflow-visible">
         <defs><linearGradient id="search-fill" x2="0" y2="1"><stop stop-color="#8052fa" stop-opacity=".2"/><stop offset="1" stop-color="#8052fa" stop-opacity=".01"/></linearGradient></defs>
@@ -91,7 +102,7 @@ export function searchChart(report, days, metric) {
       ${[0, 1, 2, 3]
         .map((i) => {
           const index = Math.round((i * (days - 1)) / 3);
-          return `<span class="absolute top-full mt-3 -translate-x-1/2 whitespace-nowrap" style="left:${x(index) / 10}%">${date(index)}</span>`;
+          return `<span class="absolute top-full mt-3 -translate-x-1/2 whitespace-nowrap" style="left:${x(index) / 10}%">${hourly ? date(index).slice(-5) : date(index)}</span>`;
         })
         .join("")}
     </div>`

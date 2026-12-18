@@ -34,9 +34,30 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
     );
     assert.ok(regex.test("http://www.shop.example.com/"));
     assert.ok(!regex.test("https://shop.example.com.evil/"));
+    if (body.dimensions?.[0] === "hour") {
+      assert.equal(body.dataState, "hourly_all");
+      assert.equal(body.startDate, "2026-12-18");
+      assert.equal(body.endDate, "2026-12-20");
+      const row = (time, clicks, impressions, position) => ({
+        keys: [time, "test"],
+        clicks,
+        impressions,
+        position,
+      });
+      return Response.json({
+        rows: [
+          row("2026-12-18T17:00:00-08:00", 99, 99, 1),
+          row("2026-12-18T18:00:00-08:00", 1, 5, 1),
+          row("2026-12-19T18:00:00-08:00", 2, 10, 2),
+          row("2026-12-20T17:00:00-08:00", 3, 30, 4),
+          row("2026-12-20T18:00:00-08:00", 99, 99, 1),
+        ],
+      });
+    }
+    assert.equal(body.dataState, "all");
     if (body.dimensions?.[0] === "date") {
-      assert.equal(body.startDate, "2026-10-22");
-      assert.equal(body.endDate, "2026-12-16");
+      assert.equal(body.startDate, "2026-10-25");
+      assert.equal(body.endDate, "2026-12-19");
       return Response.json({
         rows: [
           { keys: [body.endDate], clicks: 4 },
@@ -45,7 +66,7 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
       });
     }
     if (body.scope === "generativeAi") {
-      if (body.startDate === "2026-12-10")
+      if (body.startDate === "2026-12-13")
         return new Response(null, { status: 403 });
       return Response.json({
         rows: [{ clicks: 1, impressions: 10, ctr: 0.1 }],
@@ -65,8 +86,19 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
   });
   const site = { name: "shop.example.com", parent: "example.com" };
   await syncSearch(site, secret, now);
-  assert.equal(site.search.end, "2026-12-16");
+  assert.equal(site.search.end, "2026-12-19");
   assert.equal(site.search[7].current.clicks, 4);
+  const hourly = site.search["24h"];
+  assert.equal(hourly.series.length, 48);
+  assert.equal(hourly.previous.clicks, 1);
+  assert.deepEqual(hourly.current, {
+    clicks: 5,
+    impressions: 40,
+    ctr: 0.125,
+    position: 3.5,
+  });
+  assert.equal(hourly.queries[0].clicks, 5);
+  assert.equal(hourly.pages[0].keys[0], "test");
   assert.equal(site.search.daily.length, 56);
   assert.equal(site.search.daily[0].clicks, 0);
   assert.equal(site.search.daily[54], null);
@@ -81,12 +113,18 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
       .map((c) => [c.startDate, c.endDate])
       .sort(),
     [
-      ["2026-10-22", "2026-11-18"],
-      ["2026-11-19", "2026-12-16"],
-      ["2026-12-03", "2026-12-09"],
-      ["2026-12-10", "2026-12-16"],
+      ["2026-10-25", "2026-11-21"],
+      ["2026-11-22", "2026-12-19"],
+      ["2026-12-06", "2026-12-12"],
+      ["2026-12-13", "2026-12-19"],
     ],
   );
+  calls.length = 0;
+  await syncSearch(site, secret, now + 3600000);
+  assert.equal(calls.length, 4);
+  assert.ok(calls.every((c) => c.dataState === "hourly_all"));
+  assert.equal(site.search["24h"].previous.clicks, 2);
+  assert.equal(site.search["24h"].current.clicks, 102);
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({ error: "invalid_grant" }, { status: 400 }),
   );

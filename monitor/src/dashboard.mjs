@@ -12,9 +12,18 @@ import {
   ChevronDown,
   ChevronRight,
   ArrowRight,
+  ArrowLeft,
+  ExternalLink,
+  Activity,
+  Bot,
+  CalendarClock,
+  MousePointerClick,
+  Radio,
   CircleCheck,
   CircleAlert,
   X,
+  Check,
+  Clock,
   ArrowUpDown,
   SlidersHorizontal,
 } from "lucide";
@@ -138,6 +147,23 @@ function spark(values, color, id) {
     />
   </svg>`;
 }
+function siteBubbles(group) {
+  const styles = {
+    online: [Check, "bg-emerald-100 text-emerald-700 hover:bg-emerald-200"],
+    offline: [X, "bg-red-100 text-red-600 hover:bg-red-200"],
+    stale: [Clock, "bg-slate-100 text-slate-600 hover:bg-slate-200"],
+  };
+  return `<div class="flex w-full flex-wrap gap-1.5">${group.map((s) => {
+    const state = status(s);
+    const [symbol, color] = styles[state];
+    const label = `${escape(s.name)} · ${title(state)}`;
+    return `<a href="${siteURL(s)}" title="${label}" aria-label="${label}"
+      class="grid h-8 min-w-6 flex-1 place-items-center rounded-full transition-colors ${color}">
+      ${icon(symbol, 17)}
+    </a>`;
+  }).join("")}</div>`;
+}
+
 function cards(site) {
   const group = site ? [site] : sites;
   const checks = site ? sum(site.hours.map((h) => h.total)) : 0;
@@ -164,38 +190,7 @@ function cards(site) {
     const rows = group.flatMap((s) => s.hours).filter((h) => h.hour === hour);
     return sum(rows.map((r) => r.ms || 0)) / sum(rows.map((r) => r.ok)) || 0;
   });
-  const percentage = site
-    ? checks
-      ? (100 * passed) / checks
-      : null
-    : total
-      ? (100 * online.length) / total
-      : 0;
-  const ring = /* HTML */ `<svg
-    viewBox="0 0 44 44"
-    class="size-[50px] -rotate-90"
-    aria-hidden="true"
-  >
-    <circle
-      cx="22"
-      cy="22"
-      r="18"
-      stroke="#e9edf2"
-      stroke-width="5"
-      fill="none"
-    />
-    <circle
-      cx="22"
-      cy="22"
-      r="18"
-      pathLength="100"
-      stroke="#15b77b"
-      stroke-width="5"
-      fill="none"
-      stroke-linecap="round"
-      stroke-dasharray="${percentage ?? 0} 100"
-    />
-  </svg>`;
+  const percentage = checks ? (100 * passed) / checks : null;
   const bars = /* HTML */ `<svg
     viewBox="0 0 ${4 * history.length} 40"
     preserveAspectRatio="none"
@@ -213,7 +208,7 @@ function cards(site) {
     `<span class="text-xl font-medium tracking-normal text-slate-400">${t}</span>`;
   return `<section class="grid grid-cols-2 gap-3 md:gap-5 lg:grid-cols-4">${[
     [
-      Globe,
+      site ? Activity : Globe,
       "bg-emerald-50 text-emerald-600",
       site ? "Uptime" : "Websites online",
       site
@@ -221,7 +216,7 @@ function cards(site) {
           ? "—"
           : Number(percentage.toFixed(2)) + "%"
         : `${online.length} ${unit("/ " + total)}`,
-      ring,
+      site ? uptime(site, true) : siteBubbles(group),
       site ? period : "Latest status",
     ],
     [
@@ -253,22 +248,17 @@ function cards(site) {
       ([node, color, label, value, chart, hint]) =>
         /* HTML */ `<div
           class="${panel} p-3 sm:px-[22px] sm:py-5"
-          title="${hint}"
+          title="${label} · ${hint}"
         >
-          <div
-            class="flex items-center gap-1.5 text-xs min-h-9 sm:gap-2.5 font-semibold text-[#494f62] sm:text-[15px]"
-          >
-            <span
-              class="grid size-6 sm:size-8 shrink-0 place-items-center rounded-[10px] ${color}"
-              >${icon(node, 19)}</span
-            >${label}${hint === period ? `<span class="rounded-md bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">${period}</span>` : ""}
-          </div>
-          <div class="mt-2 sm:mt-4 flex h-12 items-center justify-between">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="grid size-10 place-items-center rounded-xl sm:size-12 ${color}">
+              ${icon(node, 25)}<span class="sr-only">${label} · ${hint}</span>
+            </span>
             <span class="text-[25px] font-bold tracking-[-1.3px] sm:text-[36px]"
               >${value}</span
             >
             <div
-              class="contents max-sm:[&_svg]:max-w-[35%] max-sm:[&_svg]:max-h-8"
+              class="grid w-full min-h-8 place-items-center sm:min-h-10 [&>svg]:h-8 [&>svg]:w-full sm:[&>svg]:h-10"
             >
               ${chart}
             </div>
@@ -301,12 +291,15 @@ function periodSite(site) {
     hours: bins.filter((b) => b.total),
   };
 }
-function uptime(s) {
-  return /* HTML */ `<div class="flex h-[23px] w-[123px] gap-[2px]">
+function uptime(s, expanded = false) {
+  const size = expanded
+    ? "h-8 w-full gap-0.5 sm:h-10 sm:gap-1"
+    : "h-6 w-[123px] gap-0.5";
+  return /* HTML */ `<div class="flex ${size}">
     ${hours()
       .map((hour, i, bins) => {
         const h = s.hours.find((r) => r.hour === hour);
-        return `<span title="${date(hour * 3600000)} · ${h ? h.ok + " of " + h.total + " checks passed" : "No data"}" class="flex-1 rounded-[2px] ${!h ? "bg-slate-200" : h.ok === h.total ? "bg-[#36c293]" : i === bins.length - 1 && !s.online ? "bg-red-500" : "bg-amber-400"}"></span>`;
+        return `<span title="${date(hour * 3600000)} · ${h ? h.ok + " of " + h.total + " checks passed" : "No data"}" class="flex-1 rounded-full transition-opacity hover:opacity-70 ${!h ? "bg-slate-200" : h.ok === h.total ? "bg-[#36c293]" : i === bins.length - 1 && !s.online ? "bg-red-500" : "bg-amber-400"}"></span>`;
       })
       .join("")}
   </div>`;
@@ -314,32 +307,44 @@ function uptime(s) {
 const columns = () => [
   ["Website", (s) => s.name],
   ...(page === "overview" ? [] : [["Status", status]]),
-  ["Uptime", period],
+  ["Uptime"],
   ["Response", (s) => s.ms],
-  ["Visits", siteVisits, period],
-  ["Google clicks", (s) => s.search?.[7]?.current.clicks, "7d"],
-  ["Emails sent", sent, period],
+  ["Visits", siteVisits],
+  ["Google clicks", (s) => s.search?.[7]?.current.clicks],
+  ["Emails sent", sent],
   ...(page === "overview" ? [] : [["Domain expires", days]]),
 ];
+const columnIcons = {
+  Website: Globe,
+  Status: Radio,
+  Uptime: Activity,
+  Response: Timer,
+  Visits: Users,
+  "Google clicks": MousePointerClick,
+  "Emails sent": Mail,
+  "Domain expires": CalendarClock,
+};
+function columnIcon(label) {
+  const hint = label === "Google clicks" ? "Google clicks · 7d" : label;
+  return `<span title="${hint}" class="inline-flex items-center gap-1">
+    ${icon(columnIcons[label], 19)}<span class="sr-only">${label}</span>${label === "Google clicks" ? "7d" : ""}
+  </span>`;
+}
 function table() {
   return /* HTML */ `<section class="${panel}">
-    <div
+    ${page === "overview" ? '<h2 class="sr-only">Websites</h2>' : `<div
       class="flex flex-wrap items-center justify-between gap-3 px-5 py-5 sm:px-6"
     >
-      <h2 class="${heading}">
-        Websites
-        <span
-          class="ml-1 rounded-md bg-slate-100 px-2 py-0.5 align-middle text-[13px] font-semibold text-slate-500"
-          >${sites.length}</span
-        >
+      <h2 class="flex items-center gap-2 font-semibold text-slate-500" title="Websites">
+        ${icon(Globe, 22)}<span class="sr-only">Websites</span>${sites.length}
       </h2>
-      <div class="flex w-full gap-3 text-sm sm:w-auto">
+      <div class="flex min-w-0 flex-1 justify-end gap-3 text-sm">
         <label
           class="flex min-w-0 items-center gap-2 rounded-lg border border-[#dfe2ea] px-3 text-slate-400 focus-within:ring-2 focus-within:ring-violet-300"
           >${icon(Search)}<input
             type="search"
             aria-label="Search websites"
-            placeholder="${matchMedia("(max-width: 480px)").matches ? "Search..." : "Search websites..."}"
+            placeholder="Search"
             class="w-full min-w-0 text-slate-800 outline-none placeholder:text-slate-400 sm:w-44"
             value="${escape(search)}" /></label
         ><label
@@ -348,11 +353,11 @@ function table() {
             aria-label="Filter by status"
             class="-mx-7 cursor-pointer appearance-none py-2 pr-9 pl-9 outline-violet-400"
           >
-            ${["all", "online", "offline", "stale"].map((v) => `<option value="${v}" ${filter === v ? "selected" : ""}>${v === "all" ? "All statuses" : title(v)}</option>`).join("")}</select
+            ${["all", "online", "offline", "stale"].map((v) => `<option value="${v}" ${filter === v ? "selected" : ""}>${v === "all" ? "All" : title(v)}</option>`).join("")}</select
           >${icon(ChevronDown, 15, "pointer-events-none")}</label
         >
       </div>
-    </div>
+    </div>`}
     <div class="overflow-auto">
       <table
         class="w-full max-md:block text-left text-[15px] whitespace-nowrap"
@@ -363,8 +368,8 @@ function table() {
           <tr>
             ${columns()
               .map(
-                ([label, fn, hint]) =>
-                  `<th class="px-3 py-3 font-semibold first:pl-6">${typeof fn === "function" ? `<button data-sort="${label}" class="flex items-center gap-1.5 hover:text-violet-600">${label} ${hint ? `<span class="font-medium text-slate-400">${hint}</span>` : ""}${sort === label ? icon(ChevronDown, 14, direction === 1 ? "rotate-180" : "") : label === "Website" ? icon(ArrowUpDown, 13) : ""}</button>` : label + ` <span class="font-medium text-slate-400">${period}</span>`}</th>`,
+                ([label, fn]) =>
+                  `<th class="px-3 py-3 font-semibold first:pl-6">${typeof fn === "function" ? `<button data-sort="${label}" class="flex items-center gap-1.5 hover:text-violet-600">${columnIcon(label)}${sort === label ? icon(ChevronDown, 14, direction === 1 ? "rotate-180" : "") : label === "Website" ? icon(ArrowUpDown, 13) : ""}</button>` : columnIcon(label)}</th>`,
               )
               .join("")}
             <th></th>
@@ -387,7 +392,7 @@ function statusDot(s) {
 }
 function rows() {
   const overview = page === "overview";
-  const list = sites.filter(
+  const list = overview ? [...sites] : sites.filter(
     (s) =>
       (filter === "all" || filter === status(s)) &&
       s.name.includes(search.toLowerCase().trim()),
@@ -422,25 +427,25 @@ function rows() {
             <td class="max-md:hidden">${s.ms == null ? "—" : s.ms + " ms"}</td>
             <td>
               <small class="block text-slate-500 md:hidden"
-                >Visits · ${period}</small
+                >${columnIcon("Visits")}</small
               >${number(siteVisits(s))}
             </td>
             <td>
               <small class="block text-slate-500 md:hidden"
-                >Google clicks · 7d</small
+                >${columnIcon("Google clicks")}</small
               >
               ${googleClicks(s.search)}
             </td>
             <td>
               <small class="block text-slate-500 md:hidden"
-                >Emails · ${period}</small
+                >${columnIcon("Emails sent")}</small
               >${number(sent(s))}
             </td>
             ${
               overview
                 ? ""
                 : `<td>
-              <small class="block text-slate-500 md:hidden">Expires</small
+              <small class="block text-slate-500 md:hidden">${columnIcon("Domain expires")}</small
               >${days(s) != null && days(s) <= 30 ? `<span class="inline-flex items-center gap-1.5 font-semibold text-amber-700">${icon(TriangleAlert, 16)}${expires(s)}</span>` : expires(s)}
             </td>`
             }
@@ -495,18 +500,14 @@ function incidents(items, compact = false) {
         </${compact ? "div" : "a"}>`;
       })
       .join("") ||
-    '<p class="p-6 text-sm text-slate-500">No incidents to show.</p>'
+    '<p class="p-6 text-sm text-slate-500">No incidents</p>'
   );
 }
 function log() {
   const all = page === "incidents";
   return /* HTML */ `<section class="${panel}">
-    <div class="flex items-center justify-between px-5 py-5 sm:px-6">
-      <h2 class="${heading}">
-        ${all ? "Incident history" : "Recent incidents"}
-      </h2>
-      ${all ? '<span class="' + muted + '">Open and recently resolved</span>' : '<a class="flex items-center gap-2 text-sm font-semibold ' + violet + '" href="#incidents">View all ' + icon(ArrowRight, 16) + "</a>"}
-    </div>
+    <h2 class="sr-only">${all ? "Incident history" : "Recent incidents"}</h2>
+    ${all ? "" : `<a class="flex items-center justify-between px-5 py-4 text-slate-500 hover:text-violet-700" href="#incidents" title="All incidents" aria-label="All incidents">${icon(TriangleAlert, 22)}${icon(ArrowRight, 20)}</a>`}
     ${incidents(all ? events : events.filter((e) => !e.end).slice(0, 3))}
   </section>`;
 }
@@ -547,8 +548,7 @@ async function showAI(container, site, period) {
       </tr>`,
         )
         .join("")}</tbody>
-    </table>
-    <p class="mt-2 ${muted}">Crawls match reported bot names. Referrals count visits with a known AI referrer. A dash means unavailable or sampled.</p>`;
+    </table>`;
   } catch {
     container.textContent = "AI traffic is unavailable.";
   }
@@ -563,15 +563,22 @@ function googleClicks(report) {
   return `${number(clicks)} <small class="text-slate-500">${change == null ? "" : `${change > 0 ? "+" : ""}${change}%`}${report.failed ? " stale" : ""}</small>`;
 }
 
-let searchDays = 28,
+let searchPeriod = "28",
   metric = "clicks";
 function googleSearch(report) {
-  if (!report?.end)
+  if (!report?.end && !report?.["24h"])
     return report?.failed
       ? "Sync failed. Check property access."
       : "No Search Console data yet.";
-  const { ai, queries, pages } = report[searchDays];
+  const selected = report[searchPeriod];
+  const toolbar = `<div class="flex flex-wrap items-center justify-between gap-3">
+    <p class="${muted}">${report.failed || selected?.failed ? "Sync failed · " : ""}${searchPeriod === "24h" ? "Hourly · PT · Preliminary" : report.end ? "Through " + escape(report.end) + " · PT" : ""}</p>
+    <div class="flex rounded-lg border border-slate-200 p-1">${["24h", "7", "28"].map((key) => `<button data-days="${key}" aria-pressed="${key === searchPeriod}" class="rounded-md px-3 py-1 font-semibold text-slate-500 aria-pressed:bg-violet-100 aria-pressed:text-violet-700">${key === "24h" ? key : key + "d"}</button>`).join("")}</div>
+  </div>`;
+  if (!selected) return toolbar + '<p class="mt-4">Data unavailable.</p>';
+  const { ai, queries, pages } = selected;
   function top(label, rows, color, showPosition = false) {
+    if (!rows) return `<div>${label} · Unavailable</div>`;
     const max = Math.max(1, ...rows.map((row) => row.clicks));
     const columns = showPosition
       ? "grid grid-cols-[1fr_5.25rem_3rem] items-baseline gap-2"
@@ -595,14 +602,10 @@ function googleSearch(report) {
           .join("") || "No results"
       }</div>`;
   }
-  return `<div class="flex flex-wrap items-center justify-between gap-3">
-      <p class="${muted}">${report.failed ? "Last sync failed. Showing saved data. " : ""}Through ${escape(report.end)} (Pacific time)</p>
-      <div class="flex rounded-lg border border-slate-200 p-1">${[7, 28].map((d) => `<button data-days="${d}" aria-pressed="${d === searchDays}" class="rounded-md px-3 py-1 font-semibold text-slate-500 aria-pressed:bg-violet-100 aria-pressed:text-violet-700">${d} days</button>`).join("")}</div>
-    </div>
-    ${searchChart(report, searchDays, metric)}
+  return `${toolbar}
+    ${searchChart(report, searchPeriod, metric)}
     <div class="flex flex-wrap gap-x-6 gap-y-1 rounded-xl bg-slate-50 p-4">
       <strong>Google AI</strong><span>${number(ai?.clicks)} clicks</span><span>${number(ai?.impressions)} impressions</span><span>${value("ctr", ai?.ctr)} CTR</span>
-      <span class="${muted}">Included in totals. A dash means unavailable.</span>
     </div>
     <div class="mt-6 grid gap-6 md:grid-cols-2 md:gap-10">
       ${top("Top queries", queries, "bg-violet-500", true)}
@@ -637,23 +640,21 @@ function details(s) {
         : sent(s) == null
           ? "—"
           : [s.mail.sent, s.mail.delivered, s.mail.failed].join(" / "),
-    Monitoring: "HTTPS / every 5 minutes",
-    "Renewal warning": "30 days before expiry",
+
   };
-  const section = (name, body) => `<section class="${panel} p-5 sm:p-6">
-    <h2 class="${heading} mb-4">${name}</h2>${body}</section>`;
+  const section = (node, name, body) => `<section class="${panel} p-5 sm:p-6">
+    <h2 class="mb-4 text-slate-500" title="${name}">${icon(node, 23)}<span class="sr-only">${name}</span></h2>${body}</section>`;
   return `<div class="flex flex-wrap items-center gap-3">
     ${badge(s)}
-    <span class="${muted}">Checked ${relative(s.checked)}</span>
+    <span class="${muted}">${relative(s.checked)}</span>
     <a class="${violet} ml-auto text-sm font-semibold hover:underline"
-       target="_blank" rel="noopener noreferrer" href="https://${escape(s.name)}/">Open website</a>
+       target="_blank" rel="noopener noreferrer" href="https://${escape(s.name)}/" title="Open website" aria-label="Open website">${icon(ExternalLink, 21)}</a>
   </div>
   ${cards(s)}
   <div class="grid gap-6 lg:grid-cols-2">
     ${section(
-      "Monitoring",
-      `<div class="mb-4 [&>div]:w-full">${uptime(s)}</div>
-      <dl class="space-y-2 text-sm">${Object.entries(info)
+      Activity, "Monitoring",
+      `<dl class="space-y-2 text-sm">${Object.entries(info)
         .map(
           ([k, v]) =>
             `<div class="flex justify-between gap-3"><dt class="text-slate-500">${k}</dt><dd class="text-right font-semibold">${v}</dd></div>`,
@@ -661,9 +662,9 @@ function details(s) {
         .join("")}</dl>`,
     )}
     <div class="grid min-w-0 content-start gap-6">
-      ${section("AI traffic · " + period, '<div id="ai-traffic" aria-live="polite" class="text-sm">Loading AI traffic…</div>')}
+      ${section(Bot, "AI traffic · " + period, '<div id="ai-traffic" aria-live="polite" class="text-sm">Loading AI traffic…</div>')}
       <section class="${panel}">
-        <h2 class="${heading} p-5">Incident history</h2>
+        <h2 class="p-5 text-slate-500" title="Incident history">${icon(TriangleAlert, 22)}<span class="sr-only">Incident history</span></h2>
         ${incidents(
           events.filter((e) => e.site === s),
           true,
@@ -671,7 +672,7 @@ function details(s) {
       </section>
     </div>
   </div>
-  ${section("Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}`;
+  ${section(Search, "Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}`;
 }
 function render() {
   const detail = location.hash.startsWith("#websites/");
@@ -680,7 +681,10 @@ function render() {
   sites = snapshots.map(periodSite);
   const selected = detail && sites.find((s) => siteURL(s) === location.hash);
   $("#back").hidden = !detail;
-  $("h1").parentElement.toggleAttribute("data-site-page", detail);
+  $("#back").innerHTML = icon(ArrowLeft, 21);
+  $("h1").className = detail
+    ? "min-w-0 flex-1 text-xl font-bold tracking-tight [overflow-wrap:anywhere] max-md:basis-3/4"
+    : "sr-only";
   $("#time").hidden = detail;
   $("#period").classList.toggle("hidden", page === "incidents");
   $("#period")
@@ -703,8 +707,9 @@ function render() {
       ([key, node]) =>
         /* HTML */ `<a
           href="#${key}"
-          class="flex items-center gap-2 border-b-[2.5px] text-sm font-semibold hover:text-violet-600 sm:text-[15px] ${key === page ? violet + " border-[#6949f4]" : "border-transparent text-[#616779]"}"
-          >${icon(node, 17, "hidden sm:block")}${title(key)}${key === "incidents" && count ? '<span class="rounded-full bg-red-50 px-1.5 text-xs leading-5 text-red-600">' + count + "</span>" : ""}</a
+          title="${title(key)}" aria-label="${title(key)}" aria-current="${key === page ? "page" : "false"}"
+          class="relative flex w-11 items-center justify-center border-b-[3px] hover:text-violet-600 ${key === page ? violet + " border-[#6949f4]" : "border-transparent text-[#616779]"}"
+          >${icon(node, 23)}${key === "incidents" && count ? '<span class="absolute top-2 right-0 rounded-full bg-red-600 px-1.5 text-xs leading-4 text-white">' + count + "</span>" : ""}</a
         >`,
     )
     .join("");
@@ -727,7 +732,7 @@ function render() {
       const button = event.target.closest("[data-metric], [data-days]");
       if (!button) return;
       if (button.dataset.metric) metric = button.dataset.metric;
-      else searchDays = Number(button.dataset.days);
+      else searchPeriod = button.dataset.days;
       google.innerHTML = googleSearch(selected.search);
       google
         .querySelector(
@@ -738,8 +743,8 @@ function render() {
         .focus({ preventScroll: true });
     };
   }
+  if (!detail && page !== "incidents") rows();
   if ($("select")) {
-    rows();
     $("select").onchange = (e) => {
       filter = e.target.value;
       rows();
@@ -751,9 +756,7 @@ function render() {
   }
   const visible = detail ? (selected ? [selected] : []) : sites;
   $("#time").textContent = visible.length
-    ? (preview ? "Sample data · " : "") +
-      "Updated " +
-      relative(Math.min(...visible.map((s) => s.checked)))
+    ? relative(Math.min(...visible.map((s) => s.checked)))
     : "";
   const missing = [
     visible.some((s) => !s.traffic) && "traffic",
@@ -766,7 +769,7 @@ function render() {
     : !sites.length && !detail
       ? "No sites discovered yet. Check the scheduled Worker."
       : page !== "incidents" && missing
-        ? `Incomplete ${missing} data for ${period}. Stored totals need ${visible[0].coverage.required} verified hours. ${detail ? "See Monitoring for progress." : "See each website for progress."}`
+        ? `Incomplete ${missing} data · ${period}`
         : "";
 }
 document.addEventListener("click", (e) => {
@@ -807,7 +810,7 @@ $("#bell").onclick = () =>
 const refresh = $("#refresh");
 async function load() {
   refresh.disabled = true;
-  refresh.innerHTML = icon(RefreshCw, 16, "animate-spin") + "Refreshing";
+  refresh.innerHTML = icon(RefreshCw, 19, "animate-spin");
   try {
     if (preview) {
       snapshots = (await import("./demo.mjs")).demo();
@@ -825,14 +828,12 @@ async function load() {
     if (!sites.length) $("#content").innerHTML = "";
   } finally {
     refresh.disabled = false;
-    refresh.innerHTML = icon(RefreshCw, 16) + "Refresh";
+    refresh.innerHTML = icon(RefreshCw, 19);
   }
 }
 $("#notice").className =
   "not-empty:mb-5 not-empty:rounded-lg not-empty:bg-amber-100 not-empty:p-3 text-sm";
-$("#mode").textContent = preview
-  ? "Preview · Sample data"
-  : "Read-only · Cloudflare";
+$("#mode").textContent = preview ? "Sample data" : "";
 $("#period").onclick = (e) => {
   if (!e.target.matches("button")) return;
   period = e.target.textContent;
