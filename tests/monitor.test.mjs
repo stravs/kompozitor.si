@@ -275,7 +275,10 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       assert.match(query, /bot:\s*0/);
       assert.match(query, /requestHost_in:\s*\$hosts/);
     } else {
-      assert.match(query, /emailSendingAdaptiveGroups/);
+      assert.match(
+        query.split("routing:")[0],
+        /emailSendingAdaptiveGroups[^}]*eventType_in:\s*\["newEmail",\s*"newEmailSending"\]/,
+      );
       assert.match(query, /routing:emailRoutingAdaptiveGroups/);
       assert.match(query, /eventType:\s*"newEmail"/);
       assert.match(query, /isNDR:\s*0/);

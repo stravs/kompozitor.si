@@ -164,7 +164,8 @@ async function enrich(site, headers, id, now, traffic) {
       `query($zone:string!, $start:Time!, $end:Time!) {
         viewer { zones(filter:{zoneTag:$zone}) {
           rows:emailSendingAdaptiveGroups(limit:10000,filter:{
-            datetimeHour_geq:$start,datetimeHour_leq:$end,eventType:"newEmail",isNDR:0,isLastEvent:1
+            datetimeHour_geq:$start,datetimeHour_leq:$end,
+            eventType_in:["newEmail","newEmailSending"],isNDR:0,isLastEvent:1
           }) {
             dimensions { datetimeHour status } count
           }
