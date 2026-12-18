@@ -217,6 +217,114 @@ async function liveMail(site, headers, zone, hour) {
 }
 
 // Live results are response-only and never seed hourly history.
+const providers = {
+  OpenAI: {
+    bots: ["GPTBot", "ChatGPT-User", "OAI-SearchBot"],
+    refs: ["chatgpt.com", "chat.openai.com"],
+  },
+  Anthropic: {
+    bots: ["ClaudeBot", "Claude-User", "Claude-SearchBot"],
+    refs: ["claude.ai"],
+  },
+  Perplexity: {
+    bots: ["PerplexityBot", "Perplexity-User"],
+    refs: ["perplexity.ai", "www.perplexity.ai"],
+  },
+  Gemini: { bots: [], refs: ["gemini.google.com"] },
+};
+
+function aiCount(rows, matches, value) {
+  if (!rows || rows.length >= 10000) return null;
+  let total = 0;
+  for (const row of rows) {
+    if (!matches(row.dimensions)) continue;
+    const n = value(row);
+    if (row.avg?.sampleInterval !== 1 || !Number.isSafeInteger(n) || n < 0)
+      return null;
+    total += n;
+  }
+  return total;
+}
+
+export async function aiTraffic(env, name, period) {
+  const hours = { "24h": 24, "7d": 168, "30d": 720 }[period];
+  if (!Number.isInteger(hours) || !name) return null;
+  const headers = {
+    Authorization: `Bearer ${env.CF_READ_TOKEN}`,
+    "Content-Type": "application/json",
+  };
+  const zones = await discover(headers);
+  const zone =
+    zones.find((z) => z.name === name) ??
+    (env.SUBDOMAINS?.includes(name) &&
+      zones.find((z) => name.endsWith("." + z.name)));
+  if (!zone) return null;
+  const hour = Math.floor(Date.now() / hourMs) - 1;
+  const scope = {
+    hosts: [name, "www." + name],
+    start: new Date((hour + 1 - hours) * hourMs)
+      .toISOString()
+      .replace(".000Z", "Z"),
+  };
+  const filters = Object.values(providers).flatMap((p) =>
+    p.bots.map((bot) => `{userAgent_like:"%${bot}%"}`),
+  );
+  const [crawls, referrals] = await Promise.all([
+    metrics(
+      headers,
+      hour,
+      `query($zone:string!, $hosts:[string!]!, $start:Time!, $hour:Time!) {
+      viewer { zones(filter:{zoneTag:$zone}) {
+        rows:httpRequestsAdaptiveGroups(limit:10000, filter:{
+          datetimeHour_geq:$start, datetimeHour_leq:$hour, clientRequestHTTPHost_in:$hosts,
+          requestSource:"eyeball", OR:[${filters.join(",")}]
+        }) { dimensions { userAgent } count avg { sampleInterval } }
+      } }
+    }`,
+      { ...scope, zone: zone.id },
+    )
+      .then((v) => v.zones[0].rows)
+      .catch(() => null),
+    metrics(
+      headers,
+      hour,
+      `query($account:string!, $hosts:[string!]!, $refs:[string!]!, $start:Time!, $hour:Time!) {
+      viewer { accounts(filter:{accountTag:$account}) {
+        rows:rumPageloadEventsAdaptiveGroups(limit:10000, filter:{
+          datetimeHour_geq:$start, datetimeHour_leq:$hour, requestHost_in:$hosts,
+          bot:0, refererHost_in:$refs
+        }) { dimensions { refererHost } sum { visits } avg { sampleInterval } }
+      } }
+    }`,
+      {
+        ...scope,
+        account: zone.account?.id,
+        refs: Object.values(providers).flatMap((p) => p.refs),
+      },
+    )
+      .then((v) => v.accounts[0].rows)
+      .catch(() => null),
+  ]);
+  const result = {};
+  for (const [provider, { bots, refs }] of Object.entries(providers)) {
+    result[provider] = {
+      crawls: bots.length
+        ? aiCount(
+            crawls,
+            (d) => bots.some((bot) => d.userAgent.includes(bot)),
+            (r) => r.count,
+          )
+        : null,
+      referrals: aiCount(
+        referrals,
+        (d) => refs.includes(d.refererHost),
+        (r) => r.sum?.visits,
+      ),
+    };
+  }
+  return result;
+}
+
 export async function dashboardSites(env) {
   const entries = [...(await snapshots(env.DB)).entries()];
   const sites = entries.map(([, { history, ...site }]) => site);
@@ -507,7 +615,18 @@ export default {
         "Could not verify the session. Check the Access signing keys.",
       );
     }
-    if (new URL(request.url).pathname === "/api/sites")
+    const { pathname, searchParams } = new URL(request.url);
+    if (pathname === "/api/ai") {
+      const data = await aiTraffic(
+        env,
+        searchParams.get("site"),
+        searchParams.get("period"),
+      ).catch(() => null);
+      return Response.json(data, {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
+    if (pathname === "/api/sites")
       return Response.json(await dashboardSites(env), {
         headers: { "Cache-Control": "private, no-store" },
       });

@@ -131,7 +131,59 @@ test("failed deliveries stay distinct from delivered messages", () => {
   assert.deepEqual(deliveries(groups), { sent: 6, failed: 4, delivered: 2 });
 });
 
-import worker, { collect, dashboardSites } from "../monitor/worker.mjs";
+import worker, {
+  collect,
+  dashboardSites,
+  aiTraffic,
+} from "../monitor/worker.mjs";
+
+test("AI traffic uses the selected host and period and separates unavailable data from zero", async (t) => {
+  const env = { SUBDOMAINS: ["sub.example.si"] };
+  let sampled = false;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.includes("/zones?"))
+      return Response.json({
+        success: true,
+        result: [
+          { id: "zone", name: "example.si", account: { id: "account" } },
+        ],
+        result_info: { total_pages: 1 },
+      });
+    const { query, variables } = JSON.parse(opts.body);
+    calls.push(variables);
+    const bots = query.includes("httpRequestsAdaptiveGroups");
+    const rows = bots
+      ? ["GPTBot", "ChatGPT-User"].map((userAgent) => ({
+          dimensions: { userAgent },
+          count: 2,
+          avg: { sampleInterval: sampled ? 2 : 1 },
+        }))
+      : [
+          {
+            dimensions: { refererHost: "claude.ai" },
+            sum: { visits: 3 },
+            avg: { sampleInterval: 1 },
+          },
+        ];
+    return Response.json({
+      data: { viewer: { [bots ? "zones" : "accounts"]: [{ rows }] } },
+    });
+  });
+  const result = await aiTraffic(env, "sub.example.si", "7d");
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.deepEqual(call.hosts, ["sub.example.si", "www.sub.example.si"]);
+    assert.equal(Date.parse(call.hour) - Date.parse(call.start), 167 * 3600000);
+  }
+  assert.deepEqual(result.OpenAI, { crawls: 4, referrals: 0 });
+  assert.deepEqual(result.Anthropic, { crawls: 0, referrals: 3 });
+  sampled = true;
+  const partial = await aiTraffic(env, "example.si", "30d");
+  assert.equal(partial.OpenAI.crawls, null);
+  assert.equal(partial.Anthropic.referrals, 3);
+  assert.equal(await aiTraffic(env, "other.example.si", "24h"), null);
+});
 
 test("dashboard reads live visits and all unsampled mail periods without writing history", async (t) => {
   const hour = 3600000;

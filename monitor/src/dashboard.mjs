@@ -473,6 +473,43 @@ function modal(label, body) {
   dialog.showModal();
 }
 
+async function showAI(container, site, period) {
+  try {
+    let data;
+    if (preview) {
+      const days = { "24h": 1, "7d": 7, "30d": 30 }[period];
+      data = {
+        OpenAI: { crawls: 4 * days, referrals: days },
+        Anthropic: { crawls: 2 * days, referrals: 0 },
+        Perplexity: { crawls: days, referrals: days },
+        Gemini: { crawls: null, referrals: 0 },
+      };
+    } else {
+      const response = await fetch(
+        "/api/ai?" + new URLSearchParams({ site, period }),
+        { cache: "no-store" },
+      );
+      if (!response.ok) throw Error();
+      data = await response.json();
+    }
+    if (!data) throw Error();
+    container.innerHTML = `<table class="w-full text-right text-sm tabular-nums">
+      <thead class="text-slate-500"><tr><th class="text-left">Provider</th><th>Crawls</th><th>Referrals</th></tr></thead>
+      <tbody>${Object.entries(data)
+        .map(
+          ([provider, row]) => `<tr>
+        <th scope="row" class="py-1 text-left font-medium">${escape(provider)}</th>
+        <td>${number(row.crawls)}</td><td>${number(row.referrals)}</td>
+      </tr>`,
+        )
+        .join("")}</tbody>
+    </table>
+    <p class="mt-2 ${muted}">Crawls match reported bot names. Referrals count visits with a known AI referrer. A dash means unavailable or sampled.</p>`;
+  } catch {
+    container.textContent = "AI traffic is unavailable.";
+  }
+}
+
 function details(s) {
   const info = {
     "Last checked": date(s.checked),
@@ -523,6 +560,10 @@ function details(s) {
           )
           .join("")}
       </dl>
+      <h3 class="mt-6 mb-3 font-semibold">AI traffic · ${period}</h3>
+      <div id="ai-traffic" aria-live="polite" class="text-sm">
+        Loading AI traffic…
+      </div>
       <h3 class="mt-6 mb-3 font-semibold">Recent incidents</h3>
       <div class="-mx-5">
         ${incidents(
@@ -531,6 +572,7 @@ function details(s) {
         )}
       </div>`,
   );
+  showAI(dialog.querySelector("#ai-traffic"), s.name, period);
 }
 function render() {
   page = Object.hasOwn(pages, location.hash.slice(1))
