@@ -23,8 +23,6 @@ import {
   CircleCheck,
   CircleAlert,
   X,
-  Check,
-  Clock,
   ArrowUpDown,
   SlidersHorizontal,
 } from "lucide";
@@ -148,19 +146,18 @@ function spark(values, color, id) {
     />
   </svg>`;
 }
-function siteBubbles(group) {
-  const styles = {
-    online: [Check, "bg-online/15 text-online hover:bg-online/25"],
-    offline: [X, "bg-offline/15 text-offline hover:bg-offline/25"],
-    stale: [Clock, "bg-raised text-muted hover:bg-slate-700"],
-  };
-  return `<div class="flex w-full flex-wrap gap-1.5">${group.map((s) => {
+const statusColor = {
+  online: "bg-online",
+  offline: "bg-offline",
+  stale: "bg-slate-400",
+};
+function siteBars(group) {
+  return `<div class="flex w-full gap-1.5">${group.map((s) => {
     const state = status(s);
-    const [symbol, color] = styles[state];
     const label = `${escape(s.name)} · ${title(state)}`;
     return `<a href="${siteURL(s)}" title="${label}" aria-label="${label}"
-      class="grid h-8 min-w-6 flex-1 place-items-center rounded-full transition-colors ${color}">
-      ${icon(symbol, 17)}
+      class="flex h-8 flex-1 items-center transition-opacity hover:opacity-75 sm:h-10">
+      <span class="h-2.5 w-full rounded-sm ${statusColor[state]}"></span>
     </a>`;
   }).join("")}</div>`;
 }
@@ -220,7 +217,7 @@ function cards(site) {
           ? "—"
           : Number(percentage.toFixed(2)) + "%"
         : `${online.length} ${unit("/ " + total)}`,
-      site ? uptime(site, true) : siteBubbles(group),
+      site ? uptime(site, true) : siteBars(group),
       site ? period : "Latest status",
     ],
     [
@@ -334,6 +331,25 @@ function columnIcon(label) {
     ${icon(columnIcons[label], 19)}<span class="sr-only">${label}</span>${label === "Google clicks" ? "7d" : ""}
   </span>`;
 }
+const mobileColumns = {
+  Website: "max-md:w-[46%] max-md:pl-3 max-md:[&_button]:justify-start",
+  Visits: "max-md:w-[16%]",
+  "Google clicks": "max-md:w-[22%]",
+  "Emails sent": "max-md:w-[16%]",
+};
+function columnHeader([label, fn]) {
+  const active = sort === label;
+  const order = direction === 1 ? "ascending" : "descending";
+  const indicator = active
+    ? icon(ChevronDown, 14, direction === 1 ? "rotate-180" : "")
+    : label === "Website" ? icon(ArrowUpDown, 13) : "";
+  return `<th scope="col" ${active ? `aria-sort="${order}"` : ""}
+    class="font-semibold md:px-3 md:py-3 md:first:pl-6 ${mobileColumns[label] ?? "max-md:hidden"}">
+    ${fn ? `<button data-sort="${label}" class="flex items-center gap-1 hover:text-accent max-md:h-11 max-md:w-full max-md:justify-center ${active ? "text-accent" : ""}">
+      ${columnIcon(label)}${indicator}
+    </button>` : columnIcon(label)}
+  </th>`;
+}
 function table() {
   return /* HTML */ `<section class="${panel}">
     ${page === "overview" ? '<h2 class="sr-only">Websites</h2>' : `<div
@@ -364,22 +380,17 @@ function table() {
     </div>`}
     <div class="overflow-auto">
       <table
-        class="w-full max-md:block text-left text-[15px] whitespace-nowrap"
+        class="w-full text-left text-sm tabular-nums max-md:table-fixed md:text-[15px] md:whitespace-nowrap"
       >
         <thead
-          class="max-md:hidden border-y border-line bg-raised/60 text-[13px] font-semibold text-muted"
+          class="border-y border-line bg-raised/60 text-[13px] font-semibold text-muted"
         >
           <tr>
-            ${columns()
-              .map(
-                ([label, fn]) =>
-                  `<th class="px-3 py-3 font-semibold first:pl-6">${typeof fn === "function" ? `<button data-sort="${label}" class="flex items-center gap-1.5 hover:text-accent">${columnIcon(label)}${sort === label ? icon(ChevronDown, 14, direction === 1 ? "rotate-180" : "") : label === "Website" ? icon(ArrowUpDown, 13) : ""}</button>` : columnIcon(label)}</th>`,
-              )
-              .join("")}
-            <th></th>
+            ${columns().map(columnHeader).join("")}
+            <th class="max-md:hidden"></th>
           </tr>
         </thead>
-        <tbody class="max-md:block"></tbody>
+        <tbody></tbody>
       </table>
     </div>
   </section>`;
@@ -387,11 +398,7 @@ function table() {
 const siteURL = (s) => "#websites/" + encodeURIComponent(s.name);
 function statusDot(s) {
   const state = status(s);
-  const color = {
-    online: "bg-online",
-    offline: "bg-offline",
-    stale: "bg-slate-400",
-  }[state];
+  const color = statusColor[state];
   return `<span class="size-2.5 shrink-0 rounded-full ${color}" title="${title(state)}"><span class="sr-only">${title(state)} </span></span>`;
 }
 function rows() {
@@ -403,56 +410,36 @@ function rows() {
   );
   const fn = columns().find((c) => c[0] === sort)?.[1];
   if (fn)
-    list.sort(
-      (a, b) =>
-        direction *
-        String(fn(a)).localeCompare(String(fn(b)), "en", { numeric: true }),
-    );
+    list.sort((a, b) => {
+      const left = fn(a), right = fn(b);
+      if (left == null || right == null) return Number(left == null) - Number(right == null);
+      return direction * String(left).localeCompare(String(right), "en", { numeric: true });
+    });
+  const expiry = (s) => days(s) != null && days(s) <= 30
+    ? `<span class="inline-flex items-center gap-1.5 font-semibold text-warning">${icon(TriangleAlert, 16)}${expires(s)}</span>`
+    : expires(s);
   $("tbody").innerHTML =
     list
       .map(
         (s) =>
           /* HTML */ `<tr
             data-site
-            class="cursor-pointer border-b border-line font-medium last:border-0 hover:bg-accent/5 md:[&_td]:px-3 md:[&_td]:py-[17px] max-md:grid max-md:grid-cols-3 max-md:items-center max-md:px-5 max-md:py-4 max-md:gap-y-3 max-md:border-t max-md:border-b-0 "
+            class="cursor-pointer border-b border-line font-medium last:border-0 hover:bg-accent/5 md:[&_td]:px-3 md:[&_td]:py-[17px] max-md:[&_td]:py-3 max-md:[&_td:not(:first-child)]:text-center max-md:[&_td]:[overflow-wrap:anywhere]"
           >
-            <td
-              class="${overview ? "max-md:col-span-full" : "max-md:col-span-2"}"
-            >
-              <a
-                href="${siteURL(s)}"
-                class="inline-flex items-center gap-2 font-semibold hover:underline md:ml-3"
-              >
-                ${overview ? statusDot(s) : ""}${escape(s.name)}
+            <td class="max-md:pl-3 max-md:pr-1 max-md:text-[13px]">
+              <a href="${siteURL(s)}" class="inline-flex max-w-full items-center gap-2 font-semibold hover:underline md:ml-3">
+                ${overview ? statusDot(s) : `<span class="flex md:hidden">${statusDot(s)}</span>`}
+                <span class="min-w-0">${escape(s.name).replaceAll(".", "<wbr>.")}</span>
               </a>
+              ${overview ? "" : `<small class="ml-[18px] flex items-center gap-1 text-xs text-muted md:hidden" title="Domain expires">${icon(CalendarClock, 13)}${expiry(s)}</small>`}
             </td>
-            ${overview ? "" : `<td class="max-md:justify-self-end">${badge(s)}</td>`}
+            ${overview ? "" : `<td class="max-md:hidden">${badge(s)}</td>`}
             <td class="max-md:hidden">${uptime(s)}</td>
             <td class="max-md:hidden">${s.ms == null ? "—" : s.ms + " ms"}</td>
-            <td>
-              <small class="block text-muted md:hidden"
-                >${columnIcon("Visits")}</small
-              >${number(siteVisits(s))}
-            </td>
-            <td>
-              <small class="block text-muted md:hidden"
-                >${columnIcon("Google clicks")}</small
-              >
-              ${googleClicks(s.search)}
-            </td>
-            <td>
-              <small class="block text-muted md:hidden"
-                >${columnIcon("Emails sent")}</small
-              >${number(sent(s))}
-            </td>
-            ${
-              overview
-                ? ""
-                : `<td>
-              <small class="block text-muted md:hidden">${columnIcon("Domain expires")}</small
-              >${days(s) != null && days(s) <= 30 ? `<span class="inline-flex items-center gap-1.5 font-semibold text-warning">${icon(TriangleAlert, 16)}${expires(s)}</span>` : expires(s)}
-            </td>`
-            }
+            <td>${number(siteVisits(s))}</td>
+            <td>${googleClicks(s.search)}</td>
+            <td>${number(sent(s))}</td>
+            ${overview ? "" : `<td class="max-md:hidden">${expiry(s)}</td>`}
             <td class="max-md:hidden">
               ${icon(ChevronRight, 17, "mr-3 text-slate-400")}
             </td>
@@ -565,7 +552,7 @@ function googleClicks(report) {
   const before = week.previous.clicks;
   const change = before ? Math.round((clicks / before - 1) * 100) : null;
   const color = change > 0 ? "text-online" : change < 0 ? "text-offline" : "text-muted";
-  const trend = change == null ? "" : `<small class="ml-1 ${color}">${change > 0 ? "+" : ""}${change}%</small>`;
+  const trend = change == null ? "" : `<small class="max-md:block md:ml-1 ${color}">${change > 0 ? "+" : ""}${change}%</small>`;
   return `${number(clicks)}${trend}${report.failed ? ' <small class="text-warning">stale</small>' : ""}`;
 }
 
@@ -784,9 +771,11 @@ document.addEventListener("click", (e) => {
   if (item && !e.target.closest("a")) item.querySelector("a").click();
   if (e.target.closest("dialog a")) dialog.close();
   if (column) {
-    direction = sort === column.dataset.sort ? -direction : 1;
-    sort = column.dataset.sort;
+    const next = column.dataset.sort;
+    direction = sort === next ? -direction : ["Visits", "Google clicks", "Emails sent"].includes(next) ? -1 : 1;
+    sort = next;
     render();
+    $(`[data-sort="${sort}"]`).focus({ preventScroll: true });
   }
   if (e.target === dialog) dialog.close();
 });

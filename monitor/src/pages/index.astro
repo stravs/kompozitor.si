@@ -20,7 +20,9 @@ import mark from '../../../public/kompozitor-mark.svg?url';
 <header class="relative isolate h-40 overflow-hidden">
 <img src="/alpenglow.svg" alt="" class="absolute inset-y-0 left-1/2 -z-10 h-full w-full min-w-[1120px] max-w-none -translate-x-1/2" />
 <div class="mx-auto grid max-w-[1250px] grid-cols-[1fr_auto_1fr] items-center px-4 sm:px-8">
-<a href="#overview" aria-label="Kompozitor Monitor" class="flex h-16 w-fit items-center [&_img]:invert"><img src={mark} alt="" class="size-8 sm:hidden" /><span class="hidden sm:block [&_img]:h-auto [&_img]:w-32"><Logo /></span></a>
+<a href="#overview" aria-label="Kompozitor Monitor" class="flex h-16 w-fit items-center">
+  <span class="block size-7 overflow-hidden sm:size-auto [&_img]:h-7 [&_img]:w-auto [&_img]:max-w-none [&_img]:invert sm:[&_img]:h-auto sm:[&_img]:w-32"><Logo /></span>
+</a>
 <nav class="flex h-16 gap-1 sm:gap-4" aria-label="Main"></nav>
 <button id="bell" class="relative justify-self-end rounded-md p-1.5 hover:bg-raised" aria-label="Notifications"></button>
 </div></header>
