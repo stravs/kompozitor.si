@@ -313,13 +313,13 @@ function uptime(s) {
 }
 const columns = () => [
   ["Website", (s) => s.name],
-  ["Status", status],
+  ...(page === "overview" ? [] : [["Status", status]]),
   ["Uptime", period],
   ["Response", (s) => s.ms],
   ["Visits", siteVisits, period],
   ["Google clicks", (s) => s.search?.[7]?.current.clicks, "7d"],
   ["Emails sent", sent, period],
-  ["Domain expires", days],
+  ...(page === "overview" ? [] : [["Domain expires", days]]),
 ];
 function table() {
   return /* HTML */ `<section class="${panel}">
@@ -376,7 +376,17 @@ function table() {
   </section>`;
 }
 const siteURL = (s) => "#websites/" + encodeURIComponent(s.name);
+function statusDot(s) {
+  const state = status(s);
+  const color = {
+    online: "bg-emerald-500",
+    offline: "bg-red-500",
+    stale: "bg-slate-400",
+  }[state];
+  return `<span class="size-2.5 shrink-0 rounded-full ${color}" title="${title(state)}"><span class="sr-only">${title(state)} </span></span>`;
+}
 function rows() {
+  const overview = page === "overview";
   const list = sites.filter(
     (s) =>
       (filter === "all" || filter === status(s)) &&
@@ -395,18 +405,21 @@ function rows() {
         (s) =>
           /* HTML */ `<tr
             data-site
-            class="cursor-pointer border-b border-[#eceef3] font-medium last:border-0 hover:bg-violet-50/50 md:[&_td]:px-3 md:[&_td]:py-[17px] max-md:grid max-md:grid-cols-3 max-md:items-center max-md:px-5 max-md:py-4 max-md:gap-y-3 max-md:border-t max-md:border-b-0 max-md:[&_td:first-child]:col-span-2 max-md:[&_td:nth-child(2)]:justify-self-end max-md:[&_td:nth-child(3)]:hidden max-md:[&_td:nth-child(4)]:hidden max-md:[&_td:last-child]:hidden"
+            class="cursor-pointer border-b border-[#eceef3] font-medium last:border-0 hover:bg-violet-50/50 md:[&_td]:px-3 md:[&_td]:py-[17px] max-md:grid max-md:grid-cols-3 max-md:items-center max-md:px-5 max-md:py-4 max-md:gap-y-3 max-md:border-t max-md:border-b-0 "
           >
-            <td>
+            <td
+              class="${overview ? "max-md:col-span-full" : "max-md:col-span-2"}"
+            >
               <a
                 href="${siteURL(s)}"
-                class="md:ml-3 font-semibold hover:underline"
-                >${escape(s.name)}</a
+                class="inline-flex items-center gap-2 font-semibold hover:underline md:ml-3"
               >
+                ${overview ? statusDot(s) : ""}${escape(s.name)}
+              </a>
             </td>
-            <td>${badge(s)}</td>
-            <td>${uptime(s)}</td>
-            <td>${s.ms == null ? "—" : s.ms + " ms"}</td>
+            ${overview ? "" : `<td class="max-md:justify-self-end">${badge(s)}</td>`}
+            <td class="max-md:hidden">${uptime(s)}</td>
+            <td class="max-md:hidden">${s.ms == null ? "—" : s.ms + " ms"}</td>
             <td>
               <small class="block text-slate-500 md:hidden"
                 >Visits · ${period}</small
@@ -423,15 +436,21 @@ function rows() {
                 >Emails · ${period}</small
               >${number(sent(s))}
             </td>
-            <td>
+            ${
+              overview
+                ? ""
+                : `<td>
               <small class="block text-slate-500 md:hidden">Expires</small
               >${days(s) != null && days(s) <= 30 ? `<span class="inline-flex items-center gap-1.5 font-semibold text-amber-700">${icon(TriangleAlert, 16)}${expires(s)}</span>` : expires(s)}
+            </td>`
+            }
+            <td class="max-md:hidden">
+              ${icon(ChevronRight, 17, "mr-3 text-slate-400")}
             </td>
-            <td>${icon(ChevronRight, 17, "mr-3 text-slate-400")}</td>
           </tr>`,
       )
       .join("") ||
-    '<tr><td colspan="9" class="p-8 text-center">No matching websites</td></tr>';
+    `<tr><td colspan="${columns().length + 1}" class="p-8 text-center">No matching websites</td></tr>`;
 }
 
 function incidents(items, compact = false) {
