@@ -10,38 +10,42 @@ import mark from '../../../public/kompozitor-mark.svg?url';
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <meta name="robots" content="noindex,nofollow"/>
-<meta name="theme-color" content="#ffffff"/>
+<meta name="theme-color" content="#152442"/>
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials"/>
 <link rel="apple-touch-icon" href="/monitor-192.png"/>
 <link rel="icon" href={mark} type="image/svg+xml"/>
 <title>Kompozitor Monitor</title>
 </head>
-<body class="min-h-screen bg-[#f7f8fb] text-[#191c2c] antialiased [font-family:'Instrument_Sans_Variable',sans-serif] [&_button]:cursor-pointer [&_button]:transition-colors [&_svg]:shrink-0">
-<header class="border-b border-slate-200 bg-white">
-<div class="mx-auto flex max-w-[1250px] items-center justify-between px-4 sm:px-8">
-<a href="#overview" aria-label="Kompozitor Monitor" class="flex h-16 items-center"><img src={mark} alt="" class="size-8 sm:hidden" /><span class="hidden sm:block [&_img]:h-auto [&_img]:w-32"><Logo /></span></a>
+<body class="min-h-screen bg-canvas text-slate-100 scheme-dark selection:bg-accent/30 antialiased [font-family:'Instrument_Sans_Variable',sans-serif] [&_button]:cursor-pointer [&_button]:transition-colors [&_svg]:shrink-0">
+<header class="relative isolate h-40 overflow-hidden">
+<img src="/alpenglow.svg" alt="" class="absolute inset-y-0 left-1/2 -z-10 h-full w-full min-w-[1120px] max-w-none -translate-x-1/2" />
+<div class="mx-auto grid max-w-[1250px] grid-cols-[1fr_auto_1fr] items-center px-4 sm:px-8">
+<a href="#overview" aria-label="Kompozitor Monitor" class="flex h-16 w-fit items-center [&_img]:invert"><img src={mark} alt="" class="size-8 sm:hidden" /><span class="hidden sm:block [&_img]:h-auto [&_img]:w-32"><Logo /></span></a>
 <nav class="flex h-16 gap-1 sm:gap-4" aria-label="Main"></nav>
-<div class="flex items-center gap-2 sm:gap-4"><button id="bell" class="relative rounded-md p-1.5 hover:bg-slate-100" aria-label="Notifications"></button><span class="h-6 border-l border-slate-200"></span><button id="profile" class="size-9 rounded-full bg-[#ece8ff] text-sm font-bold text-violet-700 hover:bg-violet-200" aria-label="Monitor information">AS</button></div>
+<button id="bell" class="relative justify-self-end rounded-md p-1.5 hover:bg-raised" aria-label="Notifications"></button>
 </div></header>
-<main class="mx-auto max-w-[1250px] px-4 py-5 sm:px-8 sm:py-6">
+<main class="mx-auto max-w-[1250px] px-4 pt-1 pb-6 sm:px-8">
 <div class="mb-5 flex flex-wrap items-center gap-3">
-  <a id="back" hidden href="#websites" title="All websites" aria-label="All websites" class="rounded-lg p-2 text-violet-700 hover:bg-violet-100"></a>
+  <a id="back" hidden href="#websites" title="All websites" aria-label="All websites" class="rounded-lg p-2 text-accent hover:bg-accent/15"></a>
   <h1 class="sr-only">Overview</h1>
-  <div id="period" role="group" aria-label="Reporting period" class="flex rounded-lg border border-slate-200 bg-white p-1 text-sm font-semibold shadow-xs [&_button]:rounded-md [&_button]:px-3 [&_button]:py-1 [&_button]:text-slate-500 [&_button:hover]:bg-slate-100 [&_button[aria-pressed=true]]:bg-violet-100 [&_button[aria-pressed=true]]:text-violet-700">
+  <div id="period" role="group" aria-label="Reporting period" class="flex rounded-lg border border-line bg-panel p-1 text-sm font-semibold shadow-xs [&_button]:rounded-md [&_button]:px-3 [&_button]:py-1 [&_button]:text-muted [&_button:hover]:bg-raised [&_button[aria-pressed=true]]:bg-accent [&_button[aria-pressed=true]]:text-canvas">
     <button aria-pressed="true">24h</button>
     <button aria-pressed="false">7d</button>
     <button aria-pressed="false">30d</button>
   </div>
   <div class="ml-auto flex items-center gap-2 text-xs sm:text-sm">
-    <span id="time" title="Last checked" class="text-slate-500"></span>
-    <button id="refresh" title="Refresh" aria-label="Refresh" class="rounded-lg border border-slate-200 bg-white p-2.5 shadow-xs hover:text-violet-700"></button>
+    <span id="time" title="Last checked" class="text-muted"></span>
+    <button id="refresh" title="Refresh" aria-label="Refresh" class="rounded-lg border border-line bg-panel p-2.5 shadow-xs hover:text-accent"></button>
   </div>
 </div>
 <div role="status" id="notice"></div>
 <div id="content" class="grid min-w-0 gap-6">Loading websites…</div>
-<footer id="mode" class="mt-4 text-right text-xs text-slate-500"></footer>
+<footer class="mt-4 flex items-center justify-end gap-2 text-xs text-muted">
+  <span id="mode"></span>
+  <button id="info" class="rounded-md p-2 hover:bg-raised" aria-label="Monitor information" title="Monitor information"></button>
+</footer>
 </main>
-<dialog class="m-auto w-[94vw] max-w-lg rounded-2xl bg-white p-6 text-inherit shadow-2xl backdrop:bg-slate-950/30"></dialog>
+<dialog class="m-auto w-[94vw] max-w-lg rounded-2xl bg-panel p-6 text-inherit shadow-2xl backdrop:bg-black/65"></dialog>
 <script>
 import '../dashboard.mjs'
 </script>
