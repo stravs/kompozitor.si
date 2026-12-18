@@ -13,6 +13,7 @@
   "send_email": [
     { "name": "EMAIL", "allowed_sender_addresses": ["monitor@kompozitor.si"] },
   ],
+  "vars": { "SUBDOMAINS": ["izba.kompozitor.si"] },
   "triggers": { "crons": ["*/5 * * * *"] },
   "d1_databases": [
     {

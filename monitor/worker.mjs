@@ -93,9 +93,9 @@ async function metrics(headers, hour, query, scope) {
   return data.data.viewer;
 }
 
-async function webAnalytics(headers, hour, account, zones) {
+async function webAnalytics(headers, hour, account, sites) {
   if (!account) throw Error("Missing Cloudflare account");
-  const hosts = zones
+  const hosts = sites
     .filter((z) => z.account?.id === account)
     .flatMap((z) => [z.name, "www." + z.name]);
   const query = `query($account:string!, $hosts:[string!]!, $hour:Time!) {
@@ -167,10 +167,13 @@ async function enrich(site, headers, id, now, traffic, hour) {
     ? {}
     : {
         traffic: traffic.then((rows) => trafficFor(site.name, rows, hour)),
-        mail: metrics(
-          headers,
-          hour,
-          `query($zone:string!, $hour:Time!) {
+        // Mail belongs to the zone; a subdomain shows none.
+        mail: site.parent
+          ? { sent: 0, failed: 0, delivered: 0 }
+          : metrics(
+              headers,
+              hour,
+              `query($zone:string!, $hour:Time!) {
         viewer { zones(filter:{zoneTag:$zone}) {
           rows:emailSendingAdaptiveGroups(limit:10000,filter:{
             datetimeHour:$hour,eventType_in:["newEmail","newEmailSending"],isNDR:0,isLastEvent:1
@@ -184,13 +187,13 @@ async function enrich(site, headers, id, now, traffic, hour) {
           }
         } }
       }`,
-          { zone: id },
-        ).then(({ zones }) => {
-          const { rows, routing } = zones[0];
-          verify(rows, hour, (r) => r.dimensions.sampleInterval);
-          verify(routing, hour, (r) => r.dimensions.sampleInterval);
-          return deliveries([...rows, ...routing]);
-        }),
+              { zone: id },
+            ).then(({ zones }) => {
+              const { rows, routing } = zones[0];
+              verify(rows, hour, (r) => r.dimensions.sampleInterval);
+              verify(routing, hour, (r) => r.dimensions.sampleInterval);
+              return deliveries([...rows, ...routing]);
+            }),
       };
   site.unavailable = [];
   await Promise.all([
@@ -203,8 +206,9 @@ async function enrich(site, headers, id, now, traffic, hour) {
       }
     }),
     // Expiry rarely changes: look it up daily, retry hourly on failure,
-    // and keep the last known date meanwhile.
-    (!site.expiryChecked || now - site.expiryChecked >= day) &&
+    // and keep the last known date meanwhile. Subdomains use their zone's.
+    !site.parent &&
+      (!site.expiryChecked || now - site.expiryChecked >= day) &&
       expiry(site.name, now).then(
         (date) => {
           site.expires = date;
@@ -213,7 +217,10 @@ async function enrich(site, headers, id, now, traffic, hour) {
         () => {},
       ),
   ]);
-  if (!site.expiryChecked || now - site.expiryChecked > 7 * day)
+  if (
+    !site.parent &&
+    (!site.expiryChecked || now - site.expiryChecked > 7 * day)
+  )
     site.unavailable.push("expires");
   if (traffic) site.history.push(record);
   site.history = site.history.filter((r) => r.hour > hour - 720);
@@ -248,9 +255,25 @@ export async function collect(env) {
   // Allow ten minutes for Cloudflare to ingest the completed hour.
   const hour = Math.floor((now - 10 * 60000) / hourMs) - 1;
   const trafficByAccount = new Map();
-  for (const { id, name, account } of zones) {
+  // Extra hostnames come after their zones, whose expiry they share.
+  const sites = [
+    ...zones,
+    ...(env.SUBDOMAINS ?? []).flatMap((name) => {
+      const zone = zones.find((z) => name.endsWith("." + z.name));
+      return zone
+        ? [{ ...zone, id: zone.id + ":" + name, name, parent: zone.name }]
+        : [];
+    }),
+  ];
+  const byName = new Map();
+  for (const { id, name, account, parent } of sites) {
     const site = previous.get(id) ?? { name, incidents: [] };
     previous.delete(id);
+    byName.set(name, site);
+    if (parent) {
+      site.parent = parent;
+      site.expires = byName.get(parent).expires;
+    }
     if (!site.history) {
       site.history = [];
       site.firstHour = Math.floor(now / hourMs);
@@ -260,7 +283,7 @@ export async function collect(env) {
     if (collectHour && !trafficByAccount.has(account?.id)) {
       trafficByAccount.set(
         account?.id,
-        webAnalytics(headers, hour, account?.id, zones),
+        webAnalytics(headers, hour, account?.id, sites),
       );
     }
     const [check] = await Promise.all([
@@ -279,6 +302,7 @@ export async function collect(env) {
     // Keep DNS subrequests separate from the hourly analytics and RDAP batch.
     if (
       !refresh &&
+      !site.parent &&
       site.history.at(-1)?.mail?.sent === 0 &&
       (!site.mxChecked || now - site.mxChecked >= day)
     ) {

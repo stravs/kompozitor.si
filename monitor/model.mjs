@@ -83,7 +83,9 @@ export function update(site, check, now) {
 
   const issues = {
     offline: !check.online && check.reason,
+    // A subdomain shows its zone's expiry; the zone alone alerts.
     domain:
+      !site.parent &&
       site.expires != null &&
       site.expires - now <= 30 * day &&
       "Domain renewal due",

@@ -378,6 +378,108 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
 
 import { generateKeyPair, exportJWK, SignJWT } from "jose";
 
+test("subdomains get their own checks and traffic but share their zone's expiry", async (t) => {
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(
+    readFileSync(new URL("../monitor/schema.sql", import.meta.url), "utf8"),
+  );
+  const DB = {
+    prepare(sql) {
+      const stmt = db.prepare(sql);
+      return {
+        all: () => ({ results: stmt.all() }),
+        bind: (...args) => ({ run: () => stmt.run(...args) }),
+      };
+    },
+  };
+  const hour = 3600000;
+  let now = 600000 * hour + 15 * 60000;
+  t.mock.method(Date, "now", () => now);
+  const requested = [];
+  const inbox = [];
+  const env = {
+    DB,
+    CF_READ_TOKEN: "readonly",
+    SUBDOMAINS: ["app.example.si", "stray.other.si"],
+    ALERT_RECIPIENT: "owner@example.com",
+    EMAIL: { send: async (message) => inbox.push(message) },
+  };
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    requested.push(url);
+    if (url.includes("/zones?"))
+      return Response.json({
+        success: true,
+        result: [{ id: "123", name: "example.si", account: { id: "acc" } }],
+        result_info: { total_pages: 1 },
+      });
+    if (url.endsWith("/graphql")) {
+      const { query, variables } = JSON.parse(options.body);
+      if (query.includes("emailSending"))
+        return Response.json({
+          data: { viewer: { zones: [{ rows: [], routing: [] }] } },
+        });
+      assert.deepEqual(variables.hosts, [
+        "example.si",
+        "www.example.si",
+        "app.example.si",
+        "www.app.example.si",
+      ]);
+      const rows = [
+        ["example.si", 2],
+        ["app.example.si", 7],
+      ].map(([requestHost, visits]) => ({
+        dimensions: { requestHost, datetimeHour: variables.hour },
+        avg: { sampleInterval: 1 },
+        sum: { visits },
+        count: visits,
+      }));
+      return Response.json({ data: { viewer: { accounts: [{ rows }] } } });
+    }
+    if (url.startsWith("https://cloudflare-dns.com/"))
+      return Response.json({ Status: 3 });
+    if (url === "https://example.si/" || url === "https://app.example.si/")
+      return new Response(null, { status: 200 });
+    if (url === "https://data.iana.org/rdap/dns.json")
+      return Response.json({
+        services: [[["si"], ["https://rdap.register.si/"]]],
+      });
+    if (url === "https://rdap.register.si/domain/example.si")
+      return Response.json({
+        events: [
+          {
+            eventAction: "expiration",
+            eventDate: new Date(now + 10 * day).toISOString(),
+          },
+        ],
+      });
+    throw Error("unexpected URL " + url);
+  });
+  await collect(env);
+  now += hour;
+  await collect(env);
+  const rows = new Map(
+    db
+      .prepare("SELECT * FROM sites")
+      .all()
+      .map((r) => [r.id, JSON.parse(r.snapshot)]),
+  );
+  assert.deepEqual([...rows.keys()].sort(), ["123", "123:app.example.si"]);
+  const zone = rows.get("123"),
+    sub = rows.get("123:app.example.si");
+  assert.equal(sub.parent, "example.si");
+  assert.equal(sub.expires, zone.expires);
+  assert.deepEqual(sub.unavailable, []);
+  assert.deepEqual(sub.history.at(-1).traffic, { visits: 7, views: 7 });
+  assert.deepEqual(zone.history.at(-1).traffic, { visits: 2, views: 2 });
+  assert.equal(sub.history.at(-1).mail.sent, 0);
+  assert.ok(zone.incidents.some((i) => i.kind === "domain"));
+  assert.ok(!sub.incidents.some((i) => i.kind === "domain"));
+  assert.ok(inbox.every((m) => !m.subject.includes("app.example.si")));
+  assert.ok(!requested.some((u) => u.includes("domain/app.example.si")));
+  assert.ok(!requested.some((u) => u.includes("name=app.example.si")));
+});
+
 test("Access verifies signed assertions and distinguishes login failures", async (t) => {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const issuer = "https://team.cloudflareaccess.com";
