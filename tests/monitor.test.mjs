@@ -131,3 +131,59 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   assert.ok(site.incidents[0].end);
   assert.equal(attempts, 2);
 });
+
+import { generateKeyPair, exportJWK, SignJWT } from "jose";
+
+test("Access verifies signed assertions and distinguishes login failures", async (t) => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const issuer = "https://team.cloudflareaccess.com";
+  const audience = "test-audience";
+  const jwk = await exportJWK(publicKey);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(String(url), issuer + "/cdn-cgi/access/certs");
+    return Response.json({ keys: [{ ...jwk, kid: "test-key" }] });
+  });
+  const env = {
+    ACCESS_ISSUER: " " + issuer + "/\n",
+    ACCESS_AUD: audience + "\n",
+    ASSETS: { fetch: () => new Response("dashboard") },
+  };
+  const sign = (aud, iss = issuer) =>
+    new SignJWT({})
+      .setProtectedHeader({ alg: "RS256", kid: "test-key" })
+      .setIssuer(iss)
+      .setAudience([aud])
+      .setExpirationTime("5m")
+      .sign(privateKey);
+  const request = (headers) =>
+    worker.fetch(new Request("https://monitor.example/", { headers }), env);
+  const token = await sign(audience);
+  assert.equal(
+    await (await request({ "Cf-Access-Jwt-Assertion": token })).text(),
+    "dashboard",
+  );
+  assert.equal(
+    await (
+      await request({ Cookie: "other=one; CF_Authorization=" + token })
+    ).text(),
+    "dashboard",
+  );
+  for (const [headers, expected] of [
+    [{}, /missing/i],
+    [{ "Cf-Access-Jwt-Assertion": await sign("wrong") }, /ACCESS_AUD/],
+    [
+      {
+        "Cf-Access-Jwt-Assertion": await sign(
+          audience,
+          "https://wrong.example",
+        ),
+      },
+      /ACCESS_ISSUER/,
+    ],
+    [{ Cookie: "CF_Authorization=invalid" }, /invalid/i],
+  ]) {
+    const response = await request(headers);
+    assert.equal(response.status, 403);
+    assert.match(await response.text(), expected);
+  }
+});

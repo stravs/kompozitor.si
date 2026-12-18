@@ -165,25 +165,66 @@ export async function collect(env) {
     await env.DB.prepare("DELETE FROM sites WHERE id=?").bind(id).run();
 }
 
+function denied(reason) {
+  return new Response("Cloudflare Access required: " + reason, {
+    status: 403,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
+
 let keys;
+let keyIssuer;
 export default {
   scheduled(_, env) {
     return collect(env);
   },
   async fetch(request, env) {
-    const token = request.headers.get("Cf-Access-Jwt-Assertion");
+    const token =
+      request.headers.get("Cf-Access-Jwt-Assertion") ||
+      request.headers
+        .get("Cookie")
+        ?.match(/(?:^|;\s*)CF_Authorization=([^;]+)/)?.[1];
+    if (!token) return denied("Missing Access assertion. Sign in again.");
+    const issuer = env.ACCESS_ISSUER?.trim().replace(/\/+$/, "");
+    const audience = env.ACCESS_AUD?.trim();
+    if (
+      !issuer ||
+      !/^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/.test(issuer)
+    )
+      return denied("Check ACCESS_ISSUER. Use the full HTTPS team URL.");
+    if (!audience) return denied("Missing ACCESS_AUD.");
     try {
-      if (!token || !env.ACCESS_ISSUER || !env.ACCESS_AUD) throw Error();
-      keys ??= createRemoteJWKSet(
-        new URL(env.ACCESS_ISSUER + "/cdn-cgi/access/certs"),
-      );
+      if (keyIssuer !== issuer) {
+        keys = createRemoteJWKSet(new URL(issuer + "/cdn-cgi/access/certs"));
+        keyIssuer = issuer;
+      }
       await jwtVerify(token, keys, {
-        issuer: env.ACCESS_ISSUER,
-        audience: env.ACCESS_AUD,
+        issuer,
+        audience,
+        algorithms: ["RS256"],
         requiredClaims: ["exp"],
       });
-    } catch {
-      return new Response("Cloudflare Access required", { status: 403 });
+    } catch (error) {
+      if (error.claim === "aud")
+        return denied("Application mismatch. Check ACCESS_AUD.");
+      if (error.claim === "iss")
+        return denied("Team mismatch. Check ACCESS_ISSUER.");
+      if (error.claim === "exp")
+        return denied("Session expired. Sign in again.");
+      if (error.code === "ERR_JWKS_NO_MATCHING_KEY")
+        return denied("Unknown signing key. Check ACCESS_ISSUER.");
+      if (
+        [
+          "ERR_JWT_INVALID",
+          "ERR_JWS_INVALID",
+          "ERR_JWS_SIGNATURE_VERIFICATION_FAILED",
+          "ERR_JOSE_ALG_NOT_ALLOWED",
+        ].includes(error.code)
+      )
+        return denied("Invalid Access token. Sign in again.");
+      return denied(
+        "Could not verify the session. Check the Access signing keys.",
+      );
     }
     if (new URL(request.url).pathname === "/api/sites")
       return Response.json([...(await snapshots(env.DB)).values()], {
