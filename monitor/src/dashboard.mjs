@@ -496,10 +496,12 @@ function incidents(items, compact = false) {
 }
 function log() {
   const all = page === "incidents";
+  const items = all ? events : events.filter((e) => !e.end).slice(0, 3);
+  if (!all && !items.length) return "";
   return /* HTML */ `<section class="${panel}">
     <h2 class="sr-only">${all ? "Incident history" : "Recent incidents"}</h2>
     ${all ? "" : `<a class="flex items-center justify-between px-5 py-4 text-muted hover:text-accent" href="#incidents" title="All incidents" aria-label="All incidents">${icon(TriangleAlert, 22)}${icon(ArrowRight, 20)}</a>`}
-    ${incidents(all ? events : events.filter((e) => !e.end).slice(0, 3))}
+    ${incidents(items)}
   </section>`;
 }
 const dialog = $("dialog");
@@ -607,6 +609,7 @@ function googleSearch(report) {
 }
 
 function details(s) {
+  const history = events.filter((e) => e.site === s);
   const info = {
     "Last checked": date(s.checked),
     "HTTPS response": s.online ? s.ms + " ms" : escape(s.reason ?? "Offline"),
@@ -656,13 +659,10 @@ function details(s) {
     )}
     <div class="grid min-w-0 content-start gap-6">
       ${section(Bot, "AI traffic · " + period, '<div id="ai-traffic" aria-live="polite" class="text-sm">Loading AI traffic…</div>')}
-      <section class="${panel}">
+      ${history.length ? `<section class="${panel}">
         <h2 class="p-5 text-muted" title="Incident history">${icon(TriangleAlert, 22)}<span class="sr-only">Incident history</span></h2>
-        ${incidents(
-          events.filter((e) => e.site === s),
-          true,
-        )}
-      </section>
+        ${incidents(history, true)}
+      </section>` : ""}
     </div>
   </div>
   ${section(Search, "Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}`;
