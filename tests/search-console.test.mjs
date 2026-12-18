@@ -12,6 +12,8 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
   const secret = JSON.stringify(credentials);
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, opts) => {
+    // Workers support only manual or follow. Never forward credentials.
+    assert.equal(opts.redirect, "manual");
     if (url === "https://oauth2.googleapis.com/token") {
       assert.equal(opts.method, "POST");
       assert.deepEqual(Object.fromEntries(opts.body), {

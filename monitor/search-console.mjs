@@ -3,7 +3,7 @@ import { day } from "./model.mjs";
 async function post(url, options) {
   const res = await fetch(url, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10000),
     ...options,
   });
