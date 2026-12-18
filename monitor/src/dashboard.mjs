@@ -456,7 +456,7 @@ function log() {
       </h2>
       ${all ? '<span class="' + muted + '">Open and recently resolved</span>' : '<a class="flex items-center gap-2 text-sm font-semibold ' + violet + '" href="#incidents">View all ' + icon(ArrowRight, 16) + "</a>"}
     </div>
-    ${incidents(all ? events : events.slice(0, 3))}
+    ${incidents(all ? events : events.filter((e) => !e.end).slice(0, 3))}
   </section>`;
 }
 const dialog = $("dialog");
@@ -505,7 +505,7 @@ function details(s) {
       <h3 class="mt-6 mb-3 font-semibold">Recent incidents</h3>
       <div class="-mx-5">
         ${incidents(
-          events.filter((e) => e.site === s),
+          events.filter((e) => e.site === s && !e.end),
           true,
         )}
       </div>`,

@@ -78,12 +78,12 @@ async function expiry(name, now) {
   if (!Number.isFinite(date)) throw Error("No expiry");
   return date;
 }
-async function metrics(headers, now, query, scope) {
+async function metrics(headers, now, query, scope, days = 30) {
   const boundary = Math.floor(now / 3600000) * 3600000;
   const timestamp = (t) => new Date(t).toISOString().replace(".000Z", "Z");
   const variables = {
     ...scope,
-    start: timestamp(boundary - 30 * day),
+    start: timestamp(boundary - days * day),
     end: timestamp(boundary - 3600000),
   };
   const data = await json(api + "/graphql", {
@@ -107,14 +107,19 @@ async function webAnalytics(headers, now, account, zones) {
       }) { dimensions { requestHost datetimeHour } sum { visits } count }
     } }
   }`;
-  // 12 hosts × 720 hours fits below the 10,000 row limit.
+  // Short windows reduce adaptive sampling. 48 hosts × 168 hours < 10,000 rows.
   const rows = [];
-  for (let i = 0; i < hosts.length; i += 12) {
-    const { accounts } = await metrics(headers, now, query, {
-      account,
-      hosts: hosts.slice(i, i + 12),
-    });
-    rows.push(...accounts[0].rows);
+  for (let offset = 0; offset < 30; offset += 7) {
+    for (let i = 0; i < hosts.length; i += 48) {
+      const { accounts } = await metrics(
+        headers,
+        now - offset * day,
+        query,
+        { account, hosts: hosts.slice(i, i + 48) },
+        Math.min(7, 30 - offset),
+      );
+      rows.push(...accounts[0].rows);
+    }
   }
   return rows;
 }

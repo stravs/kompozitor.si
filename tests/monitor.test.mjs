@@ -267,13 +267,20 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     db.prepare("SELECT snapshot FROM sites").get().snapshot,
   );
   assert.deepEqual(site.unavailable, []);
-  assert.equal(queries.length, 2);
+  assert.equal(queries.length, 6);
+  const boundary = Math.floor(Date.now() / 3600000) * 3600000;
+  let trafficEnd = boundary;
   for (const { query, variables } of queries) {
     if (query.includes("rumPageloadEventsAdaptiveGroups")) {
       assert.equal(variables.account, "account-id");
       assert.deepEqual(variables.hosts, ["example.si", "www.example.si"]);
       assert.match(query, /bot:\s*0/);
       assert.match(query, /requestHost_in:\s*\$hosts/);
+      assert.equal(Date.parse(variables.end), trafficEnd - 3600000);
+      const start = Date.parse(variables.start);
+      assert.ok(start < trafficEnd && trafficEnd - start <= 7 * day);
+      trafficEnd = start;
+      continue;
     } else {
       assert.match(
         query.split("routing:")[0],
@@ -293,6 +300,8 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
       Math.floor(Date.now() / 3600000) * 3600000 - 3600000,
     );
   }
+  assert.equal(trafficEnd, boundary - 30 * day);
+  assert.equal(site.ranges["30d"].traffic.reduce((n, t) => n + t.visits, 0), 65);
   assert.equal(site.mail.hourly[0].hour, site.traffic[0].hour);
   assert.equal(site.mail.delivered, 5);
   assert.equal(site.mail.sent, 5);
