@@ -43,14 +43,34 @@ async function probe(name) {
     };
   }
 }
-async function expiry(name) {
-  const base = name.endsWith(".si")
-    ? "https://rdap.register.si/"
-    : "https://rdap.org/";
-  // rdap.org rejects requests without a User-Agent; Workers send none.
-  const data = await json(base + "domain/" + name, {
-    headers: { "User-Agent": "kompozitor-monitor" },
-  });
+// Some RDAP servers reject requests without a User-Agent; Workers send none.
+const agent = { headers: { "User-Agent": "kompozitor-monitor" } };
+// Ask each registry directly, found through IANA's RDAP bootstrap list.
+let registries;
+function registry(name, now) {
+  if (!registries || now - registries.at >= day) {
+    const servers = json("https://data.iana.org/rdap/dns.json", agent).then(
+      (data) =>
+        new Map(
+          data.services.flatMap(([tlds, urls]) => {
+            const url = urls.find((u) => u.startsWith("https://"));
+            return url
+              ? tlds.map((tld) => [tld, url.endsWith("/") ? url : url + "/"])
+              : [];
+          }),
+        ),
+    );
+    servers.catch(() => {
+      if (registries?.servers === servers) registries = null;
+    });
+    registries = { at: now, servers };
+  }
+  return registries.servers.then((m) => m.get(name.split(".").pop()));
+}
+async function expiry(name, now) {
+  const base = await registry(name, now);
+  if (!base) throw Error("No RDAP server");
+  const data = await json(base + "domain/" + name, agent);
   const date = Date.parse(
     data.events.find((e) => e.eventAction === "expiration")?.eventDate,
   );
@@ -163,11 +183,10 @@ async function enrich(site, headers, id, now, traffic) {
           hour: Date.parse(r.dimensions.datetimeHour) / 3600000,
         })),
       ),
-    expires: expiry(site.name),
   };
   site.unavailable = [];
-  await Promise.all(
-    Object.entries(tasks).map(async ([key, result]) => {
+  await Promise.all([
+    ...Object.entries(tasks).map(async ([key, result]) => {
       try {
         site[key] = await result;
       } catch {
@@ -175,7 +194,19 @@ async function enrich(site, headers, id, now, traffic) {
         site.unavailable.push(key);
       }
     }),
-  );
+    // Expiry rarely changes: look it up daily, retry hourly on failure,
+    // and keep the last known date meanwhile.
+    (!site.expiryChecked || now - site.expiryChecked >= day) &&
+      expiry(site.name, now).then(
+        (date) => {
+          site.expires = date;
+          site.expiryChecked = now;
+        },
+        () => {},
+      ),
+  ]);
+  if (!site.expiryChecked || now - site.expiryChecked > 7 * day)
+    site.unavailable.push("expires");
   Object.assign(site, analytics(site.traffic, site.mail, now));
   site.synced = now;
 }

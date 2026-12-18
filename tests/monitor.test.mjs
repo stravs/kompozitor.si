@@ -82,7 +82,8 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   let hasMessages = true,
     mxHost = null;
   let attempts = 0,
-    online = false;
+    online = false,
+    rdapUp = true;
   const env = {
     DB,
     CF_READ_TOKEN: "readonly",
@@ -163,10 +164,16 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     }
     if (url === "https://example.si/")
       return new Response(null, { status: online ? 200 : 503 });
-    if (url === "https://rdap.register.si/domain/example.si")
+    if (url === "https://data.iana.org/rdap/dns.json")
       return Response.json({
-        events: [{ eventAction: "expiration", eventDate: "2099-12-01" }],
+        services: [[["si"], ["http://x.si/", "https://rdap.register.si/"]]],
       });
+    if (url === "https://rdap.register.si/domain/example.si")
+      return rdapUp
+        ? Response.json({
+            events: [{ eventAction: "expiration", eventDate: "2099-12-01" }],
+          })
+        : new Response(null, { status: 503 });
     if (url.startsWith("https://api.telegram.org/"))
       return Response.json({ ok: ++attempts > 1 });
     throw Error("unexpected URL");
@@ -233,6 +240,25 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
     assert.equal(quiet.mailEnabled, mxHost !== null);
     assert.equal(quiet.mail.sent, 0);
     assert.deepEqual(quiet.unavailable, []);
+  }
+  // A failed expiry lookup keeps the last known date and flags it only once stale.
+  rdapUp = false;
+  for (const [age, unavailable] of [
+    [2, []],
+    [8, ["expires"]],
+  ]) {
+    const prior = JSON.parse(
+      db.prepare("SELECT snapshot FROM sites").get().snapshot,
+    );
+    prior.synced = null;
+    prior.expiryChecked = Date.now() - age * day;
+    db.prepare("UPDATE sites SET snapshot=?").run(JSON.stringify(prior));
+    await collect(env);
+    const kept = JSON.parse(
+      db.prepare("SELECT snapshot FROM sites").get().snapshot,
+    );
+    assert.equal(kept.expires, Date.parse("2099-12-01"));
+    assert.deepEqual(kept.unavailable, unavailable);
   }
 });
 
