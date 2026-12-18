@@ -47,7 +47,10 @@ async function expiry(name) {
   const base = name.endsWith(".si")
     ? "https://rdap.register.si/"
     : "https://rdap.org/";
-  const data = await json(base + "domain/" + name);
+  // rdap.org rejects requests without a User-Agent; Workers send none.
+  const data = await json(base + "domain/" + name, {
+    headers: { "User-Agent": "kompozitor-monitor" },
+  });
   const date = Date.parse(
     data.events.find((e) => e.eventAction === "expiration")?.eventDate,
   );
