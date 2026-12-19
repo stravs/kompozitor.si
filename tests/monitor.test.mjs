@@ -30,7 +30,7 @@ test("period boundaries include only completed hours and preserve missing data",
   for (const [range, hours] of [
     [data, 24],
     [data.ranges["7d"], 168],
-    [data.ranges["30d"], 720],
+    [data.ranges["28d"], 672],
   ]) {
     assert.equal(
       range.traffic.reduce((n, row) => n + row.visits, 0),
@@ -45,7 +45,7 @@ test("period boundaries include only completed hours and preserve missing data",
   assert.equal(gaps.mail, null);
   assert.equal(gaps.ranges["7d"].traffic, null);
   assert.equal(gaps.ranges["7d"].coverage.traffic, 167);
-  assert.equal(gaps.ranges["30d"].mail, null);
+  assert.equal(gaps.ranges["28d"].mail, null);
   assert.equal(analytics([], now).traffic, null);
 });
 test("uptime retains 30 days of observed checks without inventing missing hours", () => {
@@ -135,7 +135,106 @@ import worker, {
   collect,
   dashboardSites,
   aiTraffic,
+  insights,
 } from "../monitor/worker.mjs";
+
+test("site insights isolate ranges, sampling, missing data and cleaned paths", async (t) => {
+  const calls = [];
+  const row = (dimensions, visits, count) => ({
+    dimensions,
+    sum: { visits },
+    count,
+    avg: { sampleInterval: 1 },
+  });
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    if (url.includes("/zones?"))
+      return Response.json({
+        success: true,
+        result: [{ name: "example.si", account: { id: "a" } }],
+        result_info: { total_pages: 1 },
+      });
+    const { query, variables } = JSON.parse(opts.body);
+    calls.push({ query, variables });
+    if (
+      query.includes("rumWebVitals") &&
+      variables.hosts[0] === "sub.example.si"
+    )
+      return Response.json({ errors: [{}] });
+    const account = {
+      vitals: [
+        { avg: { sampleInterval: 1 }, sum: { lcpGood: 42, inpPoor: 0 } },
+      ],
+      deviceLcp: [
+        {
+          dimensions: { deviceType: "mobile" },
+          avg: { sampleInterval: 1 },
+          sum: { lcpGood: 8, lcpNeedsImprovement: 1, lcpPoor: 1 },
+        },
+      ],
+      countryName: [
+        row({ countryName: "AT" }, 2, 10),
+        row({ countryName: "SI" }, 8, 9),
+      ],
+      deviceType: [
+        { ...row({ deviceType: "mobile" }, 1, 1), avg: { sampleInterval: 2 } },
+      ],
+      userAgentOS: [],
+      refererHost: [row({ refererHost: "" }, 4, 10)],
+      requestPath: [
+        row({ requestPath: "/a?x=1" }, 0, 3),
+        row({ requestPath: "/a" }, 1, 2),
+      ],
+    };
+    return Response.json({ data: { viewer: { accounts: [account] } } });
+  });
+  const env = { SUBDOMAINS: ["sub.example.si"] };
+  assert.equal(await insights(env, "other.example.si", "7d"), null);
+  assert.equal(await insights(env, "example.si", "all"), null);
+  assert.equal(calls.length, 0);
+  const data = await insights(env, "sub.example.si", "7d");
+  assert.ok(calls.some(({ query }) => query.includes("rumWebVitals")));
+  for (const { query, variables } of calls) {
+    assert.match(query, /bot:0/);
+    assert.match(query, /requestHost_in:\$hosts/);
+    assert.deepEqual(variables.hosts, ["sub.example.si", "www.sub.example.si"]);
+    assert.equal(variables.account, "a");
+    assert.equal(
+      Date.parse(variables.hour) - Date.parse(variables.start),
+      167 * 3600000,
+    );
+  }
+  assert.deepEqual(data.countryName, [
+    ["SI", 8],
+    ["AT", 2],
+  ]);
+  assert.deepEqual(data.requestPath, [["/a", 5]]);
+  assert.deepEqual(data.refererHost, [["Direct or unknown", 4]]);
+  assert.deepEqual(data.userAgentOS, []);
+  assert.equal(data.deviceType, null);
+  assert.equal(data.vitals, null);
+  const daily = await insights(env, "example.si", "24h");
+  assert.deepEqual(daily.vitals, { lcpGood: 42, inpPoor: 0 });
+  assert.deepEqual(daily.deviceLcp, [["mobile", 0.8]]);
+  calls.length = 0;
+  const breakdown = { country: [{ keys: ["SI"], clicks: 4 }] };
+  env.DB = {
+    prepare: () => ({
+      bind: (id) => ({
+        first: async () =>
+          JSON.stringify({
+            name: "sub.example.si",
+            search: { end: "2026-03-10", 7: { breakdown } },
+          }),
+      }),
+    }),
+  };
+  const aligned = await insights(env, "sub.example.si", "7d");
+  assert.deepEqual(aligned.google.breakdown, breakdown);
+  for (const { variables } of calls) {
+    assert.equal(variables.start, "2026-03-04T08:00:00Z");
+    assert.equal(variables.hour, "2026-03-11T06:00:00Z");
+  }
+});
 
 test("AI traffic uses the selected host and period and separates unavailable data from zero", async (t) => {
   const env = { SUBDOMAINS: ["sub.example.si"] };
@@ -179,7 +278,7 @@ test("AI traffic uses the selected host and period and separates unavailable dat
   assert.deepEqual(result.OpenAI, { crawls: 4, referrals: 0 });
   assert.deepEqual(result.Anthropic, { crawls: 0, referrals: 3 });
   sampled = true;
-  const partial = await aiTraffic(env, "example.si", "30d");
+  const partial = await aiTraffic(env, "example.si", "28d");
   assert.equal(partial.OpenAI.crawls, null);
   assert.equal(partial.Anthropic.referrals, 3);
   assert.equal(await aiTraffic(env, "other.example.si", "24h"), null);
@@ -222,17 +321,17 @@ test("dashboard reads live visits and all unsampled mail periods without writing
     const hours = 1000 - Date.parse(variables.start) / hour;
     if (query.includes("emailSending")) {
       assert.equal(variables.zone, "zone");
-      assert.ok([24, 168, 720].includes(hours));
+      assert.ok([24, 168, 672].includes(hours));
       const message = (age, count, status) => ({
         dimensions: {
           datetimeHour: new Date((1000 - age) * hour).toISOString(),
-          sampleInterval: sampled && hours === 720 ? 10 : 1,
+          sampleInterval: sampled && hours === 672 ? 10 : 1,
           status,
         },
         count,
       });
       const rows = [message(24, 2, "delivered")];
-      if (hours === 720) rows.push(message(720, 1, "deliveryFailed"));
+      if (hours === 672) rows.push(message(672, 1, "deliveryFailed"));
       const routing = hours >= 168 ? [message(168, 3, "delivered")] : [];
       return Response.json({
         data: { viewer: { zones: [{ rows, routing }] } },
@@ -255,19 +354,19 @@ test("dashboard reads live visits and all unsampled mail periods without writing
   assert.equal(site.ranges["7d"].traffic.length, 7);
   assert.equal(site.ranges["7d"].traffic[0].hour, 832);
   assert.equal(site.ranges["7d"].traffic.at(-1).visits, 3);
-  assert.equal(site.ranges["30d"].traffic, null);
+  assert.equal(site.ranges["28d"].traffic, null);
   assert.equal(site.mail.sent, 2);
   assert.equal(site.mail.hourly[0].count, 2);
   assert.equal(site.ranges["7d"].mail.delivered, 5);
   assert.equal(site.ranges["7d"].mail.hourly[0].count, 3);
-  assert.equal(site.ranges["30d"].mail.failed, 1);
-  assert.equal(site.ranges["30d"].mail.sent, 6);
-  assert.equal(site.ranges["30d"].coverage.mail, 0);
+  assert.equal(site.ranges["28d"].mail.failed, 1);
+  assert.equal(site.ranges["28d"].mail.sent, 6);
+  assert.equal(site.ranges["28d"].coverage.mail, 0);
   sampled = true;
   const [partial] = await dashboardSites(env);
   assert.equal(partial.ranges["7d"].traffic, null);
   assert.equal(partial.traffic.length, 24);
-  assert.equal(partial.ranges["30d"].mail, null);
+  assert.equal(partial.ranges["28d"].mail, null);
   assert.equal(partial.ranges["7d"].mail.sent, 5);
   stored.ranges["7d"].traffic = [{ hour: 831, visits: 20, views: 42 }];
   const [fallback] = await dashboardSites(env);
@@ -409,7 +508,7 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   );
   assert.deepEqual(initial.history, []);
   assert.equal(initial.traffic, null);
-  assert.equal(initial.ranges["30d"].mail, null);
+  assert.equal(initial.ranges["28d"].mail, null);
   now += hour;
   await collect(env);
   assert.equal(inbox.length, 1);
@@ -458,7 +557,7 @@ test("scheduled collection stores zone data, retries failed alerts and deduplica
   ]);
   assert.equal(site.traffic, null);
   assert.equal(site.mail, null);
-  assert.equal(site.ranges["30d"].coverage.mail, 1);
+  assert.equal(site.ranges["28d"].coverage.mail, 1);
   assert.equal(site.incidents.length, 1);
   assert.ok(site.incidents[0].end);
   assert.equal(attempts, 2);

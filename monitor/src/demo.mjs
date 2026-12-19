@@ -1,4 +1,5 @@
 import { analytics, day } from "../model.mjs";
+import { searchWindow } from "../combined.mjs";
 function demoSearch(name, index, now) {
   const daily = Array.from({ length: 56 }, (_, i) => {
     const n = i + index * 6;
@@ -73,6 +74,113 @@ function demoSearch(name, index, now) {
     pages: [{ keys: ["https://" + name + "/"], clicks: 5 }],
   };
   return report;
+}
+
+export function demoInsights(site, period) {
+  const visits = site.traffic.reduce((n, row) => n + row.visits, 0);
+  function split(names, shares, total = visits) {
+    let used = 0;
+    return names
+      .map((label, i) => {
+        const n =
+          i === names.length - 1
+            ? total - used
+            : Math.floor((total * shares[i]) / 100);
+        used += n;
+        return [label, n];
+      })
+      .filter(([, n]) => n)
+      .sort((a, b) => b[1] - a[1]);
+  }
+  const { clicks } = site.search[period === "24h" ? period : parseInt(period)].current;
+  function searchRows(names) {
+    const shares = [0.5, 0.25, 0.15, 0.07, 0.03];
+    return names.map((key, i) => ({
+      keys: [key],
+      clicks: Math.round(clicks * shares[i]),
+      impressions: Math.round(
+        (clicks * shares[i]) / [0.08, 0.05, 0.009, 0.023, 0.04][i],
+      ),
+      position: [2.2, 5.4, 8.7, 12.6, 18.3][i],
+    }));
+  }
+  return {
+    google: {
+      ...searchWindow(site.search, period),
+      breakdown: {
+        country: searchRows(["SI", "AT", "DE", "HR", "IT"]),
+        device: searchRows(["MOBILE", "DESKTOP", "TABLET"]),
+        page: searchRows(
+          ["", "about", "services", "contact", "blog"].map(
+            (path) => `https://${site.name}/${path}`,
+          ),
+        ),
+        query: searchRows([
+          site.name,
+          "studio in Slovenia",
+          "design services",
+          "creative portfolio",
+          "studio contact",
+        ]),
+      },
+    },
+    deviceLcp: [
+      ["Mobile", 0.72],
+      ["Desktop", 0.94],
+      ["Tablet", 0.86],
+    ],
+    pageLcp: [
+      ["/", 0.95],
+      ["/about", 0.87],
+      ["/services", 0.54],
+      ["/contact", 0.91],
+    ],
+    countryName: split(
+      ["SI", "AT", "DE", "HR", "IT", "US", "GB", "CA", "AU"],
+      [49, 15, 12, 8, 6, 4, 3, 2],
+    ),
+    deviceType: split(["Mobile", "Desktop", "Tablet"], [61, 35]),
+    userAgentBrowser: split(
+      ["Chrome", "Safari", "Firefox", "Edge"],
+      [51, 33, 10],
+    ),
+    userAgentOS: split(
+      ["Android", "iOS", "Windows", "macOS", "Linux"],
+      [33, 28, 21, 15],
+    ),
+    refererHost: split(
+      [
+        "google.com",
+        "Direct or unknown",
+        "instagram.com",
+        "bing.com",
+        "chatgpt.com",
+      ],
+      [46, 31, 13, 7],
+    ),
+    requestPath: split(
+      ["/", "/services", "/about", "/contact", "/blog"],
+      [45, 28, 14, 9],
+      visits * 2,
+    ),
+    vitals: {
+      lcpGood: 80,
+      lcpNeedsImprovement: 14,
+      lcpPoor: 6,
+      inpGood: 61,
+      inpNeedsImprovement: 8,
+      inpPoor: 1,
+      clsGood: 92,
+      clsNeedsImprovement: 5,
+      clsPoor: 3,
+      ttfbGood: 71,
+      ttfbNeedsImprovement: 21,
+      ttfbPoor: 8,
+      fcpGood: 84,
+      fcpNeedsImprovement: 13,
+      fcpPoor: 3,
+    },
+  };
 }
 
 export function demo() {

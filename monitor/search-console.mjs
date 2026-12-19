@@ -1,4 +1,21 @@
 import { day } from "./model.mjs";
+import { iso31661 } from "iso-3166";
+
+const countries = new Map(iso31661.map((c) => [c.alpha3, c.alpha2]));
+async function breakdown(read) {
+  const entries = await Promise.all(
+    ["country", "device", "query", "page"].map(async (dimension) => {
+      const limit = dimension === "country" ? 300 : 100;
+      const rows = await read(dimension, limit).catch(() => null);
+      if (dimension === "country" && rows) {
+        for (const { keys } of rows)
+          keys[0] = countries.get(keys[0].toUpperCase()) ?? keys[0];
+      }
+      return [dimension, rows];
+    }),
+  );
+  return Object.fromEntries(entries);
+}
 
 async function post(url, options) {
   const res = await fetch(url, {
@@ -68,7 +85,7 @@ async function hourlyReport(request, now) {
     const time = Date.parse(keys[0]);
     return time >= end - day && time < end;
   };
-  async function top(dimension) {
+  async function top(dimension, limit) {
     const rows = await read([dimension]);
     const groups = Map.groupBy(rows.filter(recent), (row) => row.keys[1]);
     return Array.from(groups, ([key, group]) => ({
@@ -76,15 +93,14 @@ async function hourlyReport(request, now) {
       ...totals(group),
     }))
       .sort((a, b) => b.clicks - a.clicks)
-      .slice(0, 5);
+      .slice(0, limit);
   }
-  const [rows, ai, queries, pages] = await Promise.all([
+  const [rows, ai, details] = await Promise.all([
     read([]),
     read([], { scope: "generativeAi" })
       .then((rows) => totals(rows.filter(recent)))
       .catch(() => null),
-    top("query").catch(() => null),
-    top("page").catch(() => null),
+    breakdown(top),
   ]);
   const series = Array(48).fill(null);
   for (const { keys, ...metrics } of rows) {
@@ -95,8 +111,9 @@ async function hourlyReport(request, now) {
     end,
     series,
     ai,
-    queries,
-    pages,
+    breakdown: details,
+    queries: details.query?.slice(0, 5) ?? null,
+    pages: details.page?.slice(0, 5) ?? null,
     current: totals(series.slice(24)),
     previous: totals(series.slice(0, 24)),
   };
@@ -139,26 +156,36 @@ export async function syncSearch(site, secret, now) {
         endDate: date(offset),
         ...options,
       });
+    const dimensions = (days) =>
+      breakdown((key, rowLimit) =>
+        query(days, { dimensions: [key], rowLimit }),
+      );
     async function range(days) {
       const total = (rows) =>
         rows[0] ?? { clicks: 0, impressions: 0, ctr: null, position: null };
-      const [current, previous, ai, queries, pages] = await Promise.all([
+      const [current, previous, ai, details] = await Promise.all([
         query(days).then(total),
         query(days, {}, days).then(total),
         query(days, { scope: "generativeAi" })
           .then(total)
           .catch(() => null),
-        query(days, { dimensions: ["query"], rowLimit: 5 }),
-        query(days, { dimensions: ["page"], rowLimit: 5 }),
+        dimensions(days),
       ]);
-      return { current, previous, ai, queries, pages };
+      return {
+        current,
+        previous,
+        ai,
+        queries: details.query?.slice(0, 5) ?? null,
+        pages: details.page?.slice(0, 5) ?? null,
+        breakdown: details,
+      };
     }
     const hourly = await hourlyReport(request, now).catch(() => {
       const saved = site.search?.["24h"];
       return saved ? { ...saved, failed: true } : null;
     });
     site.search = { ...site.search, attempt: now, "24h": hourly };
-    if (site.search.end === date(0)) {
+    if (site.search.end === date(0) && site.search[28]?.breakdown) {
       delete site.search.failed;
       return;
     }

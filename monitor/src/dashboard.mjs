@@ -18,7 +18,6 @@ import {
   Activity,
   Bot,
   CalendarClock,
-  MousePointerClick,
   Radio,
   CircleCheck,
   CircleAlert,
@@ -27,6 +26,7 @@ import {
   SlidersHorizontal,
 } from "lucide";
 import { day } from "../model.mjs";
+import { showInsights } from "./insights.mjs";
 import { searchChart, value } from "./search-chart.mjs";
 
 const $ = (s) => document.querySelector(s);
@@ -311,7 +311,7 @@ const columns = () => [
   ["Uptime"],
   ["Response", (s) => s.ms],
   ["Visits", siteVisits],
-  ["Google clicks", (s) => s.search?.[7]?.current.clicks],
+  ["Google clicks", (s) => s.search?.[searchKey()]?.current.clicks],
   ["Emails sent", sent],
   ...(page === "overview" ? [] : [["Domain expires", days]]),
 ];
@@ -321,14 +321,20 @@ const columnIcons = {
   Uptime: Activity,
   Response: Timer,
   Visits: Users,
-  "Google clicks": MousePointerClick,
   "Emails sent": Mail,
   "Domain expires": CalendarClock,
 };
 function columnIcon(label) {
-  const hint = label === "Google clicks" ? "Google clicks · 7d" : label;
-  return `<span title="${hint}" class="inline-flex items-center gap-1">
-    ${icon(columnIcons[label], 19)}<span class="sr-only">${label}</span>${label === "Google clicks" ? "7d" : ""}
+  const symbol = label === "Google clicks"
+    ? `<svg aria-hidden="true" width="19" height="19" viewBox="0 0 48 48">
+        <path fill="#FFC107" d="M43.6 20H24v8h11.3A12 12 0 1 1 32 15l5.7-5.7A20 20 0 1 0 44 24c0-1.3-.1-2.7-.4-4Z"/>
+        <path fill="#FF3D00" d="m6.3 14.7 6.6 4.8A12 12 0 0 1 32 15l5.7-5.7A20 20 0 0 0 6.3 14.7Z"/>
+        <path fill="#4CAF50" d="M24 44c5.1 0 9.8-2 13.3-5.1l-6.2-5.3A12 12 0 0 1 12.8 28l-6.5 5A20 20 0 0 0 24 44Z"/>
+        <path fill="#1976D2" d="M43.6 20H24v8h11.3a12 12 0 0 1-4.2 5.6l6.2 5.3A20 20 0 0 0 44 24c0-1.3-.1-2.7-.4-4Z"/>
+      </svg>`
+    : icon(columnIcons[label], 19);
+  return `<span title="${label}" class="inline-flex items-center gap-1">
+    ${symbol}<span class="sr-only">${label}</span>
   </span>`;
 }
 const mobileColumns = {
@@ -401,6 +407,7 @@ function statusDot(s) {
   const color = statusColor[state];
   return `<span class="size-2.5 shrink-0 rounded-full ${color}" title="${title(state)}"><span class="sr-only">${title(state)} </span></span>`;
 }
+const probeTime = (s) => s.ms == null ? "—" : `${s.ms} ms`;
 function rows() {
   const overview = page === "overview";
   const list = overview ? [...sites] : sites.filter(
@@ -431,11 +438,13 @@ function rows() {
                 ${overview ? statusDot(s) : `<span class="flex md:hidden">${statusDot(s)}</span>`}
                 <span class="min-w-0">${escape(s.name).replaceAll(".", "<wbr>.")}</span>
               </a>
-              ${overview ? "" : `<small class="ml-[18px] flex items-center gap-1 text-xs text-muted md:hidden" title="Domain expires">${icon(CalendarClock, 13)}${expiry(s)}</small>`}
+              ${overview
+                ? `<small class="ml-[18px] flex items-center gap-1 text-xs text-muted md:hidden" title="Latest HTTPS probe response time">${icon(Timer, 13)}<span class="sr-only">Response time</span>${probeTime(s)}</small>`
+                : `<small class="ml-[18px] flex items-center gap-1 text-xs text-muted md:hidden" title="Domain expires">${icon(CalendarClock, 13)}${expiry(s)}</small>`}
             </td>
             ${overview ? "" : `<td class="max-md:hidden">${badge(s)}</td>`}
             <td class="max-md:hidden">${uptime(s)}</td>
-            <td class="max-md:hidden">${s.ms == null ? "—" : s.ms + " ms"}</td>
+            <td class="max-md:hidden">${probeTime(s)}</td>
             <td>${number(siteVisits(s))}</td>
             <td>${googleClicks(s.search)}</td>
             <td>${number(sent(s))}</td>
@@ -515,7 +524,7 @@ async function showAI(container, site, period) {
   try {
     let data;
     if (preview) {
-      const days = { "24h": 1, "7d": 7, "30d": 30 }[period];
+      const days = period === "24h" ? 1 : parseInt(period);
       data = {
         OpenAI: { crawls: 4 * days, referrals: days },
         Anthropic: { crawls: 2 * days, referrals: 0 },
@@ -531,45 +540,38 @@ async function showAI(container, site, period) {
       data = await response.json();
     }
     if (!data) throw Error();
-    container.innerHTML = `<table class="w-full text-right text-sm tabular-nums">
-      <thead class="text-muted"><tr><th class="text-left">Provider</th><th>Crawls</th><th>Referrals</th></tr></thead>
-      <tbody>${Object.entries(data)
-        .map(
-          ([provider, row]) => `<tr>
-        <th scope="row" class="py-1 text-left font-medium">${escape(provider)}</th>
-        <td>${number(row.crawls)}</td><td>${number(row.referrals)}</td>
-      </tr>`,
-        )
-        .join("")}</tbody>
-    </table>`;
+    container.innerHTML = Object.entries(data)
+      .map(([provider, row]) => `<div class="min-w-0 text-xs tabular-nums">
+        <h3 class="mb-0.5 font-semibold">${escape(provider)}</h3>
+        <span class="text-muted"><b class="text-online">${number(row.crawls)}</b> ${row.crawls === 1 ? "crawl" : "crawls"} · <b class="text-accent">${number(row.referrals)}</b> ${row.referrals === 1 ? "referral" : "referrals"}</span>
+      </div>`)
+      .join("");
   } catch {
     container.textContent = "AI traffic is unavailable.";
   }
 }
 
+const searchKey = () => period === "24h" ? period : period.slice(0, -1);
 function googleClicks(report) {
-  const week = report?.[7];
-  if (!week) return "—";
-  const clicks = week.current.clicks;
-  const before = week.previous.clicks;
+  const selected = report?.[searchKey()];
+  if (!selected) return "—";
+  const clicks = selected.current.clicks;
+  const before = selected.previous.clicks;
   const change = before ? Math.round((clicks / before - 1) * 100) : null;
   const color = change > 0 ? "text-online" : change < 0 ? "text-offline" : "text-muted";
   const trend = change == null ? "" : `<small class="max-md:block md:ml-1 ${color}">${change > 0 ? "+" : ""}${change}%</small>`;
-  return `${number(clicks)}${trend}${report.failed ? ' <small class="text-warning">stale</small>' : ""}`;
+  return `${number(clicks)}${trend}${report.failed || selected.failed ? ' <small class="text-warning">stale</small>' : ""}`;
 }
 
-let searchPeriod = "28",
-  metric = "clicks";
+let metric = "clicks";
 function googleSearch(report) {
   if (!report?.end && !report?.["24h"])
     return report?.failed
       ? "Sync failed. Check property access."
       : "No Search Console data yet.";
+  const searchPeriod = searchKey();
   const selected = report[searchPeriod];
-  const toolbar = `<div class="flex flex-wrap items-center justify-between gap-3">
-    <p class="${muted}">${report.failed || selected?.failed ? "Sync failed · " : ""}${searchPeriod === "24h" ? "Hourly · PT · Preliminary" : report.end ? "Through " + escape(report.end) + " · PT" : ""}</p>
-    <div class="flex rounded-lg border border-line p-1">${["24h", "7", "28"].map((key) => `<button data-days="${key}" aria-pressed="${key === searchPeriod}" class="rounded-md px-3 py-1 font-semibold text-muted aria-pressed:bg-accent/15 aria-pressed:text-accent">${key === "24h" ? key : key + "d"}</button>`).join("")}</div>
-  </div>`;
+  const toolbar = `<p class="${muted}">${report.failed || selected?.failed ? "Sync failed · " : ""}${searchPeriod === "24h" ? "Hourly · PT · Preliminary" : report.end ? "Through " + escape(report.end) + " · PT" : ""}</p>`;
   if (!selected) return toolbar + '<p class="mt-4">Data unavailable.</p>';
   const { ai, queries, pages } = selected;
   function top(label, rows, color, showPosition = false) {
@@ -647,25 +649,25 @@ function details(s) {
        target="_blank" rel="noopener noreferrer" href="https://${escape(s.name)}/" title="Open website" aria-label="Open website">${icon(ExternalLink, 21)}</a>
   </div>
   ${cards(s)}
-  <div class="grid gap-6 lg:grid-cols-2">
-    ${section(
-      Activity, "Monitoring",
-      `<dl class="space-y-2 text-sm">${Object.entries(info)
-        .map(
-          ([k, v]) =>
-            `<div class="flex justify-between gap-3"><dt class="text-muted">${k}</dt><dd class="text-right font-semibold">${v}</dd></div>`,
-        )
-        .join("")}</dl>`,
-    )}
-    <div class="grid min-w-0 content-start gap-6">
-      ${section(Bot, "AI traffic · " + period, '<div id="ai-traffic" aria-live="polite" class="text-sm">Loading AI traffic…</div>')}
-      ${history.length ? `<section class="${panel}">
-        <h2 class="p-5 text-muted" title="Incident history">${icon(TriangleAlert, 22)}<span class="sr-only">Incident history</span></h2>
-        ${incidents(history, true)}
-      </section>` : ""}
-    </div>
-  </div>
-  ${section(Search, "Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}`;
+  <section class="${panel} p-4 sm:p-6" aria-label="Visitor analytics" id="insights">Loading visitor analytics…</section>
+  <section class="${panel} flex items-center gap-4 px-4 py-3 sm:px-6">
+    <h2 class="shrink-0 text-muted" title="AI traffic · ${period}">${icon(Bot, 20)}<span class="sr-only">AI traffic · ${period}</span></h2>
+    <div id="ai-traffic" aria-live="polite" class="grid flex-1 grid-cols-2 gap-3 text-sm md:grid-cols-4">Loading AI traffic…</div>
+  </section>
+  ${section(Search, "Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}
+  ${history.length ? `<section class="${panel}">
+    <h2 class="p-5 text-muted" title="Incident history">${icon(TriangleAlert, 22)}<span class="sr-only">Incident history</span></h2>
+    ${incidents(history, true)}
+  </section>` : ""}
+  ${section(
+    Activity, "Monitoring",
+    `<dl class="grid gap-x-10 gap-y-2 text-sm lg:grid-flow-col lg:grid-rows-5">${Object.entries(info)
+      .map(
+        ([k, v]) =>
+          `<div class="flex justify-between gap-3"><dt class="text-muted">${k}</dt><dd class="text-right font-semibold">${v}</dd></div>`,
+      )
+      .join("")}</dl>`,
+  )}`;
 }
 function render() {
   const detail = location.hash.startsWith("#websites/");
@@ -719,20 +721,16 @@ function render() {
       (page !== "incidents" ? table() : "") +
       (page !== "websites" ? log() : "");
   if (selected) {
+    showInsights($("#insights"), selected, period, escape);
     showAI($("#ai-traffic"), selected.name, period);
     const google = $("#google-search");
     google.onclick = (event) => {
-      const button = event.target.closest("[data-metric], [data-days]");
+      const button = event.target.closest("[data-metric]");
       if (!button) return;
-      if (button.dataset.metric) metric = button.dataset.metric;
-      else searchPeriod = button.dataset.days;
+      metric = button.dataset.metric;
       google.innerHTML = googleSearch(selected.search);
       google
-        .querySelector(
-          button.dataset.metric
-            ? "[data-metric][aria-pressed=true]"
-            : "[data-days][aria-pressed=true]",
-        )
+        .querySelector("[data-metric][aria-pressed=true]")
         .focus({ preventScroll: true });
     };
   }
@@ -786,9 +784,9 @@ $("#info").onclick = () =>
     /* HTML */ `<p class="text-sm leading-6">
       ${preview ? "Preview with illustrative data." : "Read-only monitoring via Cloudflare Access."}
       HTTPS checks run every five minutes. Traffic and email data cover the last
-      24 hours, 7 days or 30 days. All email views and the 24h and 7d traffic
+      24 hours, 7 days or 28 days. All email views and the 24h and 7d traffic
       views request unsampled data on refresh. If unavailable, they use complete
-      hourly history, like the 30d traffic view. Cloudflare Web Analytics counts
+      hourly history, like the 28d traffic view. Cloudflare Web Analytics counts
       visits and page views for the root and www hostnames, excluding detected
       bots. Visits are not unique people. Email counts include new outbound mail
       from Cloudflare Email Sending and Email Routing, not forwards or replies.

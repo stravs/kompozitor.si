@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { syncSearch } from "./search-console.mjs";
+import { searchWindow } from "./combined.mjs";
 import { notify } from "./alerts.mjs";
 import { day, analytics, deliveries, update } from "./model.mjs";
 
@@ -193,7 +194,7 @@ async function liveMail(site, headers, zone, hour) {
   // Reuse a verified longer window. If sampled, try the shorter window separately.
   let events;
   for (const [hours, range] of [
-    [720, site.ranges["30d"]],
+    [672, site.ranges["28d"]],
     [168, site.ranges["7d"]],
     [24, site],
   ]) {
@@ -247,8 +248,8 @@ function aiCount(rows, matches, value) {
   return total;
 }
 
-export async function aiTraffic(env, name, period) {
-  const hours = { "24h": 24, "7d": 168, "30d": 720 }[period];
+async function detailScope(env, name, period) {
+  const hours = { "24h": 24, "7d": 168, "28d": 672 }[period];
   if (!Number.isInteger(hours) || !name) return null;
   const headers = {
     Authorization: `Bearer ${env.CF_READ_TOKEN}`,
@@ -267,6 +268,146 @@ export async function aiTraffic(env, name, period) {
       .toISOString()
       .replace(".000Z", "Z"),
   };
+  return { headers, hour, zone, scope };
+}
+
+const vitalKeys = ["lcp", "inp", "cls", "ttfb", "fcp"];
+
+function breakdown(rows, key) {
+  if (!Array.isArray(rows) || rows.length >= 10000) return null;
+  const totals = new Map();
+  for (const row of rows) {
+    const pages = key === "requestPath";
+    const n = pages ? row.count : row.sum?.visits;
+    if (row.avg?.sampleInterval !== 1 || !Number.isSafeInteger(n) || n < 0)
+      return null;
+    if (!n) continue;
+    let label = row.dimensions?.[key];
+    if (pages) label = label?.split(/[?#]/)[0];
+    label ||= key === "refererHost" ? "Direct or unknown" : "Unknown";
+    totals.set(label, (totals.get(label) ?? 0) + n);
+  }
+  return [...totals].sort((a, b) => b[1] - a[1]);
+}
+
+async function savedGoogle(db, zone, name, period) {
+  const id = zone.name === name ? zone.id : `${zone.id}:${name}`;
+  const raw = await db
+    .prepare("SELECT snapshot FROM sites WHERE id=?")
+    .bind(id)
+    .first("snapshot");
+  if (!raw) return null;
+  const site = JSON.parse(raw);
+  const report = site.search?.[period === "24h" ? period : parseInt(period)];
+  if (
+    site.name !== name ||
+    !report?.breakdown ||
+    !Object.values(report.breakdown).some(Array.isArray)
+  )
+    return null;
+  const window = searchWindow(site.search, period);
+  return {
+    ...window,
+    breakdown: report.breakdown,
+    stale: Boolean(
+      site.search.failed ||
+      report.failed ||
+      Date.now() - window.end > (period === "24h" ? 3 : 48) * hourMs,
+    ),
+  };
+}
+
+function lcpShare(rows, key) {
+  if (!Array.isArray(rows) || rows.length >= 10000) return null;
+  const totals = new Map();
+  for (const row of rows) {
+    if (row.avg?.sampleInterval !== 1) return null;
+    const label = row.dimensions[key]?.split(/[?#]/)[0];
+    const { lcpGood, lcpNeedsImprovement, lcpPoor } = row.sum;
+    const [good, total] = totals.get(label) ?? [0, 0];
+    if (label)
+      totals.set(label, [
+        good + lcpGood,
+        total + lcpGood + lcpNeedsImprovement + lcpPoor,
+      ]);
+  }
+  return [...totals]
+    .filter(([, [, total]]) => total > 0)
+    .map(([label, [good, total]]) => [label, good / total]);
+}
+
+export async function insights(env, name, period) {
+  const context = await detailScope(env, name, period);
+  if (!context?.zone.account?.id) return null;
+  const { headers, zone, scope } = context;
+  const google = env.DB
+    ? await savedGoogle(env.DB, zone, name, period).catch(() => null)
+    : null;
+  const hour = google ? google.end / hourMs - 1 : context.hour;
+  if (google)
+    scope.start = new Date(google.start).toISOString().replace(".000Z", "Z");
+  const filter = `datetimeHour_geq:$start, datetimeHour_leq:$hour, requestHost_in:$hosts, bot:0`;
+  const read = (fields) =>
+    metrics(
+      headers,
+      hour,
+      `query($account:string!, $hosts:[string!]!, $start:Time!, $hour:Time!) {
+      viewer { accounts(filter:{accountTag:$account}) { ${fields} } }
+    }`,
+      { ...scope, account: zone.account.id },
+    )
+      .then((v) => v.accounts[0])
+      .catch(() => null);
+  const group = async (keys) => {
+    const result = await read(
+      keys
+        .map(
+          (
+            key,
+          ) => `${key}:rumPageloadEventsAdaptiveGroups(limit:10000, filter:{${filter}}) {
+      dimensions { ${key} } avg { sampleInterval } ${key === "requestPath" ? "count" : "sum { visits }"}
+    }`,
+        )
+        .join("\n"),
+    );
+    return Object.fromEntries(
+      keys.map((key) => [key, breakdown(result?.[key], key)]),
+    );
+  };
+  const fields = vitalKeys
+    .map((k) => `${k}Good ${k}NeedsImprovement ${k}Poor`)
+    .join(" ");
+  const lcp = (
+    key,
+  ) => `rumWebVitalsEventsAdaptiveGroups(limit:10000, filter:{${filter}}) {
+    dimensions { ${key} } avg { sampleInterval } sum { lcpGood lcpNeedsImprovement lcpPoor }
+  }`;
+  const [audience, sources, pages, performance, quality] = await Promise.all([
+    group(["countryName", "deviceType", "userAgentBrowser", "userAgentOS"]),
+    group(["refererHost"]),
+    group(["requestPath"]),
+    read(`vitals:rumWebVitalsEventsAdaptiveGroups(limit:1, filter:{${filter}}) {
+      avg { sampleInterval } sum { ${fields} }
+    }`),
+    read(`deviceLcp:${lcp("deviceType")} pageLcp:${lcp("requestPath")}`),
+  ]);
+  const row = performance?.vitals?.[0];
+  const vitals = row?.avg?.sampleInterval === 1 ? row.sum : null;
+  return {
+    ...audience,
+    ...sources,
+    ...pages,
+    vitals,
+    google,
+    deviceLcp: lcpShare(quality?.deviceLcp, "deviceType"),
+    pageLcp: lcpShare(quality?.pageLcp, "requestPath"),
+  };
+}
+
+export async function aiTraffic(env, name, period) {
+  const context = await detailScope(env, name, period);
+  if (!context) return null;
+  const { headers, hour, zone, scope } = context;
   const filters = Object.values(providers).flatMap((p) =>
     p.bots.map((bot) => `{userAgent_like:"%${bot}%"}`),
   );
@@ -328,7 +469,15 @@ export async function aiTraffic(env, name, period) {
 
 export async function dashboardSites(env) {
   const entries = [...(await snapshots(env.DB)).entries()];
-  const sites = entries.map(([, { history, ...site }]) => site);
+  const sites = entries.map(([, { history, ...site }]) => {
+    // Large per-site reports are only needed on the detail route.
+    if (site.search) {
+      for (const key of ["24h", 7, 28])
+        if (site.search[key]) delete site.search[key].breakdown;
+      delete site.search[30];
+    }
+    return site;
+  });
   if (!sites.length) return sites;
   const headers = {
     Authorization: `Bearer ${env.CF_READ_TOKEN}`,
@@ -452,6 +601,9 @@ async function snapshots(db) {
         site.synced = null;
         Object.assign(site, analytics([], Date.now()));
       }
+      // Rebuild legacy 30-day summaries from their hourly samples.
+      if (!site.ranges?.["28d"])
+        Object.assign(site, analytics(site.history, site.synced ?? Date.now()));
       return [row.id, site];
     }),
   );
@@ -480,9 +632,11 @@ export async function collect(env) {
   const byName = new Map();
   // Spread Google requests across checks, outside the hourly analytics batch.
   const lastSearch = (id) => previous.get(id)?.search?.attempt ?? 0;
-  const searchDue = env.GSC_OAUTH && sites
-    .filter(({ id }) => now - lastSearch(id) >= hourMs)
-    .sort((a, b) => lastSearch(a.id) - lastSearch(b.id))[0];
+  const searchDue =
+    env.GSC_OAUTH &&
+    sites
+      .filter(({ id }) => now - lastSearch(id) >= hourMs)
+      .sort((a, b) => lastSearch(a.id) - lastSearch(b.id))[0];
   for (const { id, name, account, parent } of sites) {
     const site = previous.get(id) ?? { name, incidents: [] };
     previous.delete(id);
@@ -626,8 +780,9 @@ export default {
       );
     }
     const { pathname, searchParams } = new URL(request.url);
-    if (pathname === "/api/ai") {
-      const data = await aiTraffic(
+    if (pathname === "/api/ai" || pathname === "/api/insights") {
+      const load = pathname === "/api/ai" ? aiTraffic : insights;
+      const data = await load(
         env,
         searchParams.get("site"),
         searchParams.get("period"),

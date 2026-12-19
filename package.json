@@ -21,8 +21,10 @@
   "type": "module",
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.0",
+    "@svg-maps/world": "^2.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "astro": "^7.4.13",
+    "iso-3166": "^4.4.0",
     "jose": "^6.3.1",
     "lucide": "^1.94.0",
     "tailwindcss": "^4.3.5"

@@ -61,7 +61,7 @@ export function analytics(history, now) {
     }
     return { coverage, traffic, mail };
   }
-  return { ...range(1), ranges: { "7d": range(7), "30d": range(30) } };
+  return { ...range(1), ranges: { "7d": range(7), "28d": range(28) } };
 }
 
 export function update(site, check, now) {

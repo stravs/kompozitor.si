@@ -39,7 +39,7 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
       assert.equal(body.startDate, "2026-12-18");
       assert.equal(body.endDate, "2026-12-20");
       const row = (time, clicks, impressions, position) => ({
-        keys: [time, "test"],
+        keys: [time, body.dimensions[1] === "country" ? "svn" : "test"],
         clicks,
         impressions,
         position,
@@ -90,6 +90,19 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
   assert.equal(site.search[7].current.clicks, 4);
   const hourly = site.search["24h"];
   assert.equal(hourly.series.length, 48);
+  assert.equal(hourly.breakdown.device[0].clicks, 5);
+  assert.equal(hourly.breakdown.country[0].impressions, 40);
+  assert.equal(hourly.breakdown.country[0].keys[0], "SI");
+  assert.equal(site.search[7].breakdown.page[0].clicks, 4);
+  assert.equal(site.search[28].breakdown.query[0].impressions, 142);
+  assert.ok(
+    calls.some(
+      (c) =>
+        c.dimensions?.[0] === "country" &&
+        c.startDate === "2026-11-22" &&
+        c.endDate === "2026-12-19",
+    ),
+  );
   assert.equal(hourly.previous.clicks, 1);
   assert.deepEqual(hourly.current, {
     clicks: 5,
@@ -121,7 +134,7 @@ test("sync refreshes OAuth credentials, isolates hosts and compares adjacent Pac
   );
   calls.length = 0;
   await syncSearch(site, secret, now + 3600000);
-  assert.equal(calls.length, 4);
+  assert.equal(calls.length, 6);
   assert.ok(calls.every((c) => c.dataState === "hourly_all"));
   assert.equal(site.search["24h"].previous.clicks, 2);
   assert.equal(site.search["24h"].current.clicks, 102);
