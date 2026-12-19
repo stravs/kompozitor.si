@@ -50,7 +50,7 @@ Opening website details requests live Cloudflare Web Analytics. When Search Cons
 
 The scheduled Google sync saves country, device, page and query rows in the site's D1 snapshot. No new credentials or schema changes are needed. Pages and queries are limited to 100 each per window, based on the top results Google returns. Hourly results are aggregated from up to 25,000 rows per dimension. Combined tables match countries by ISO code, devices by case-insensitive name, and pages by path without query strings or fragments. They keep visits and clicks separate, recompute CTR and weight position by impressions. Missing rows are not zero. Opportunities highlight up to five queries at positions 4–15 and five top-ten pages below 2% CTR, each with at least 100 impressions. Slow pages require a Google click, 100 views and less than 75% good LCP.
 
-Cloudflare breakdowns use the existing Account Analytics Read token and are not saved. A sampled, truncated or unavailable breakdown is not treated as zero. Live reporting windows may differ from stored totals. Map geometry is served locally from @svg-maps/world, adapted from [MapSVG](https://mapsvg.com/maps/world) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Cloudflare breakdowns use the existing Account Analytics Read token and are not saved. A sampled, truncated or unavailable breakdown is not treated as zero. Live reporting windows may differ from stored totals.
 
 ## AI traffic
 

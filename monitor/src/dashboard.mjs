@@ -520,7 +520,9 @@ function modal(label, body) {
   dialog.showModal();
 }
 
+let aiRequest = 0;
 async function showAI(container, site, period) {
+  const request = ++aiRequest;
   try {
     let data;
     if (preview) {
@@ -540,14 +542,19 @@ async function showAI(container, site, period) {
       data = await response.json();
     }
     if (!data) throw Error();
-    container.innerHTML = Object.entries(data)
+    if (request !== aiRequest) return;
+    delete container.dataset.stale;
+    const html = Object.entries(data)
       .map(([provider, row]) => `<div class="min-w-0 text-xs tabular-nums">
         <h3 class="mb-0.5 font-semibold">${escape(provider)}</h3>
         <span class="text-muted"><b class="text-online">${number(row.crawls)}</b> ${row.crawls === 1 ? "crawl" : "crawls"} · <b class="text-accent">${number(row.referrals)}</b> ${row.referrals === 1 ? "referral" : "referrals"}</span>
       </div>`)
       .join("");
+    if (container.innerHTML !== html) container.innerHTML = html;
   } catch {
-    container.textContent = "AI traffic is unavailable.";
+    if (request !== aiRequest) return;
+    if (container.childElementCount) container.dataset.stale = "true";
+    else container.textContent = "AI traffic is unavailable.";
   }
 }
 
@@ -652,7 +659,7 @@ function details(s) {
   <section class="${panel} p-4 sm:p-6" aria-label="Visitor analytics" id="insights">Loading visitor analytics…</section>
   <section class="${panel} flex items-center gap-4 px-4 py-3 sm:px-6">
     <h2 class="shrink-0 text-muted" title="AI traffic · ${period}">${icon(Bot, 20)}<span class="sr-only">AI traffic · ${period}</span></h2>
-    <div id="ai-traffic" aria-live="polite" class="grid flex-1 grid-cols-2 gap-3 text-sm md:grid-cols-4">Loading AI traffic…</div>
+    <div id="ai-traffic" aria-live="polite" class="grid flex-1 grid-cols-2 gap-3 text-sm md:grid-cols-4 data-stale:after:text-warning data-stale:after:content-['Stale']">Loading AI traffic…</div>
   </section>
   ${section(Search, "Google Search Console", `<div id="google-search" class="text-sm">${googleSearch(s.search)}</div>`)}
   ${history.length ? `<section class="${panel}">
@@ -713,13 +720,25 @@ function render() {
     (count
       ? '<span class="absolute top-1 right-1 size-2.5 rounded-full border-2 border-panel bg-offline"></span>'
       : "");
-  $("#content").innerHTML = detail
-    ? selected
-      ? details(selected)
-      : "<p>This website is not monitored.</p>"
-    : (page === "overview" ? cards() : "") +
-      (page !== "incidents" ? table() : "") +
-      (page !== "websites" ? log() : "");
+  const content = $("#content");
+  const key = selected ? `${selected.name}:${period}` : "";
+  if (selected) {
+    const next = document.createElement("template");
+    next.innerHTML = details(selected);
+    // Keep live panels until their independent requests finish.
+    if (content.dataset.detail === key) {
+      for (const id of ["#insights", "#ai-traffic"])
+        next.content.querySelector(id).replaceWith($(id));
+    }
+    content.replaceChildren(next.content);
+  } else {
+    content.innerHTML = detail
+      ? "<p>This website is not monitored.</p>"
+      : (page === "overview" ? cards() : "") +
+        (page !== "incidents" ? table() : "") +
+        (page !== "websites" ? log() : "");
+  }
+  content.dataset.detail = key;
   if (selected) {
     showInsights($("#insights"), selected, period, escape);
     showAI($("#ai-traffic"), selected.name, period);
@@ -803,6 +822,7 @@ $("#bell").onclick = () =>
   );
 const refresh = $("#refresh");
 async function load() {
+  if (refresh.disabled) return;
   refresh.disabled = true;
   refresh.innerHTML = icon(RefreshCw, 19, "animate-spin");
   try {

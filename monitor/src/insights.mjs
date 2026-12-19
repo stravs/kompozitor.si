@@ -101,41 +101,6 @@ function suggestions(google, pages, pageLcp, escape) {
   </div>`;
 }
 
-async function drawMap(container, rows, countries) {
-  const { default: world } = await import("@svg-maps/world");
-  if (!container.isConnected) return;
-  const counts = new Map(
-    rows.map(([label, n]) => [country(label).toLowerCase(), n]),
-  );
-  const values = world.locations.map(
-    ({ id, name }) =>
-      counts.get(country(id).toLowerCase()) ??
-      counts.get(name.toLowerCase()) ??
-      0,
-  );
-  container.innerHTML = `<div class="flex items-center justify-between gap-2 text-sm"><strong></strong><button type="button" class="rounded-lg bg-raised px-3 py-1 text-xs font-semibold hover:text-accent">Zoom to Europe</button></div>
-    <svg viewBox="${world.viewBox}" class="mx-auto aspect-[1.65] w-full max-w-xl" aria-label="Visits by country" role="img">
-    ${world.locations.map(({ path }, i) => `<path data-index="${i}" d="${path}" fill="${values[i] ? `color-mix(in srgb,var(--color-online) ${25 + 75 * Math.sqrt(values[i] / rows[0][1])}%,var(--color-raised))` : "var(--color-raised)"}" stroke="var(--color-panel)" stroke-width="0.45" vector-effect="non-scaling-stroke" class="hover:fill-accent"/>`).join("")}</svg>
-    <div class="flex items-center gap-2 text-xs text-muted">Fewer<span class="h-1.5 w-20 rounded bg-linear-to-r from-raised to-online"></span>More<a href="https://mapsvg.com/maps/world" target="_blank" rel="noreferrer" class="ml-auto hover:underline">MapSVG · adapted</a><a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" class="hover:underline">CC BY 4.0</a></div>`;
-  const readout = container.querySelector("strong");
-  function show(code, visits) {
-    const row = countries.find((r) => r.label === code.toUpperCase());
-    readout.textContent = `${country(code)} · ${number(visits)} visits${row?.clicks != null ? " · " + number(row.clicks) + " Google clicks" : ""}`;
-  }
-  show(rows[0][0], rows[0][1]);
-  const svg = container.querySelector("svg");
-  svg.onpointerover = svg.onclick = (e) => {
-    const index = e.target.dataset.index;
-    if (index != null) show(world.locations[index].id, values[index]);
-  };
-  const zoom = container.querySelector("button");
-  zoom.onclick = () => {
-    const europe = svg.getAttribute("viewBox") === world.viewBox;
-    svg.setAttribute("viewBox", europe ? "449 237 157 97" : world.viewBox);
-    zoom.textContent = europe ? "Show world" : "Zoom to Europe";
-  };
-}
-
 function performance(vitals) {
   if (!vitals) return note("No unsampled Web Vitals data available.");
   const metrics = {
@@ -158,7 +123,10 @@ function performance(vitals) {
     .join("")}</div>`;
 }
 
+let latestRequest = 0;
+const displayed = new WeakMap();
 export async function showInsights(container, site, period, escape) {
+  const request = ++latestRequest;
   let data;
   try {
     if (import.meta.env.DEV)
@@ -173,13 +141,24 @@ export async function showInsights(container, site, period, escape) {
   } catch {
     data = null;
   }
-  if (!container.isConnected) return;
+  if (!container.isConnected || request !== latestRequest) return;
+  const previous = displayed.get(container);
   if (!data) {
+    if (previous) {
+      container.querySelector("[data-stale]").hidden = false;
+      return;
+    }
     container.innerHTML = note(
       "Visitor analytics unavailable for this period.",
     );
     return;
   }
+  const signature = JSON.stringify(data);
+  if (previous === signature) {
+    container.querySelector("[data-stale]").hidden = true;
+    return;
+  }
+  displayed.set(container, signature);
   const google = data.google?.breakdown;
   const countries = combinedRows("country", data.countryName, google?.country);
   const devices = combinedRows("device", data.deviceType, google?.device);
@@ -194,7 +173,7 @@ export async function showInsights(container, site, period, escape) {
   const windowLabel = google
     ? `${data.google.stale ? "Stale · " : ""}${date(data.google.start)} – ${date(data.google.end - (period === "24h" ? 0 : 1))} PT · Preliminary`
     : "Cloudflare Web Analytics";
-  container.innerHTML = `<div class="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4"><div class="flex flex-wrap gap-1">${tabs.map((tab) => `<button type="button" class="rounded-lg px-3 py-2 text-sm font-semibold text-muted hover:bg-raised aria-pressed:bg-online/10 aria-pressed:text-online">${tab}</button>`).join("")}</div><span class="text-xs text-muted">${windowLabel} · ${period}</span></div><p data-sources class="mb-5 text-xs leading-relaxed text-muted"></p><div data-view></div>`;
+  container.innerHTML = `<div class="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-line pb-4"><div class="flex flex-wrap gap-1">${tabs.map((tab) => `<button type="button" class="rounded-lg px-3 py-2 text-sm font-semibold text-muted hover:bg-raised aria-pressed:bg-online/10 aria-pressed:text-online">${tab}</button>`).join("")}</div><span class="text-xs text-muted"><span data-stale hidden class="text-warning">Refresh failed · </span>${windowLabel} · ${period}</span></div><p data-sources class="mb-5 text-xs leading-relaxed text-muted"></p><div data-view></div>`;
   const view = container.querySelector("[data-view]");
   const buttons = container.querySelectorAll("button");
   function display(tab) {
@@ -202,21 +181,13 @@ export async function showInsights(container, site, period, escape) {
     for (const button of buttons)
       button.setAttribute("aria-pressed", String(button.textContent === tab));
     const sources = container.querySelector("[data-sources]");
-    sources.hidden = !["Audience", "Content", "Opportunities"].includes(tab);
-    sources.textContent = google
-      ? "Visits, views and LCP come from Cloudflare. Clicks, impressions, CTR and position come from Google Search Console. A dash means not reported. Google may omit results."
-      : "Google Search Console unavailable. Showing Cloudflare data only.";
+    sources.hidden = !!google || !["Audience", "Content", "Opportunities"].includes(tab);
+    sources.textContent = "Google Search Console unavailable. Showing Cloudflare data only.";
     if (tab === "Audience") {
-      view.innerHTML = `<div class="grid items-start gap-6 xl:grid-cols-[2fr_3fr]"><div class="min-w-0" data-map></div><div class="min-w-0">${google?.country ? reportTable("Countries", countries, escape, { unit: "Visits", locations: true }) : ranking("Countries", data.countryName, escape)}</div></div>
+      view.innerHTML = `${google?.country ? reportTable("Countries", countries, escape, { unit: "Visits", locations: true }) : ranking("Countries", data.countryName, escape)}
         <p class="mt-4 text-xs text-muted">Locations are approximate. Visits count arrivals, not unique people.</p>
         <div class="mt-6 border-t border-line pt-5">${google?.device ? reportTable("Devices", devices, escape, { unit: "Visits", lcp: data.deviceLcp }) : ranking("Devices", data.deviceType, escape)}</div>
         <div class="mt-6 grid gap-6 border-t border-line pt-5 md:grid-cols-2">${ranking("Browsers", data.userAgentBrowser, escape)}${ranking("Operating systems", data.userAgentOS, escape)}</div>`;
-      const map = view.querySelector("[data-map]");
-      if (data.countryName?.length)
-        drawMap(map, data.countryName, countries).catch(
-          () => (map.textContent = "Map unavailable."),
-        );
-      else map.hidden = true;
     } else if (tab === "Opportunities")
       view.innerHTML = suggestions(google, pages, data.pageLcp, escape);
     else if (tab === "Acquisition")
