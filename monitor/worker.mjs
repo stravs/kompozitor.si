@@ -190,7 +190,7 @@ async function mailEvents(headers, zone, hour, hours = 1) {
   return [...rows, ...routing];
 }
 
-async function liveMail(site, headers, zone, hour) {
+async function liveMail(site, history, headers, zone, hour) {
   // Reuse a verified longer window. If sampled, try the shorter window separately.
   let events;
   for (const [hours, range] of [
@@ -198,9 +198,17 @@ async function liveMail(site, headers, zone, hour) {
     [168, site.ranges["7d"]],
     [24, site],
   ]) {
-    events ??= await mailEvents(headers, zone, hour, hours).catch(() => null);
-    if (!events) continue;
     const start = hour + 1 - hours;
+    if (!events) {
+      events = await mailEvents(headers, zone, hour, hours).catch(() => null);
+      // Sampling can hide every event. Distrust an empty result if mail was stored.
+      if (
+        !events?.length &&
+        history?.some((r) => r.hour >= start && r.mail?.sent > 0)
+      )
+        events = null;
+    }
+    if (!events) continue;
     const step = hours === 24 ? 1 : 24;
     const hourly = Array.from({ length: hours / step }, (_, i) => ({
       hour: start + i * step,
@@ -495,16 +503,16 @@ export async function dashboardSites(env) {
   const hour = Math.floor(Date.now() / hourMs) - 1;
   await Promise.all([
     ...sites.map((site, i) =>
-      site.parent ? null : liveMail(site, headers, entries[i][0], hour),
+      site.parent ? null : liveMail(site, entries[i][1].history, headers, entries[i][0], hour),
     ),
     ...[...grouped].flatMap(([id, group]) =>
       [24, 168].map(async (hours) => {
         const rows = await webAnalytics(headers, hour, id, group, hours).catch(
           () => null,
         );
-        // A sampled response can omit low-volume hosts entirely.
+        // A sampled response can omit low-volume hosts, or every row.
         if (
-          !Array.isArray(rows) ||
+          !rows?.length ||
           rows.some((r) => r.avg?.sampleInterval !== 1)
         )
           return;

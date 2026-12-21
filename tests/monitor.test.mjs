@@ -372,6 +372,60 @@ test("dashboard reads live visits and all unsampled mail periods without writing
   const [fallback] = await dashboardSites(env);
   assert.deepEqual(fallback.ranges["7d"].traffic, stored.ranges["7d"].traffic);
 });
+test("empty live results never replace stored activity with zeros", async (t) => {
+  const hour = 3600000;
+  t.mock.method(Date, "now", () => 1000 * hour + 123);
+  const site = (name, sent) => {
+    const history = Array.from({ length: 24 }, (_, i) => ({
+      hour: 976 + i,
+      traffic: { visits: 1, views: 2 },
+      mail: { sent, failed: 0, delivered: sent },
+    }));
+    const snapshot = {
+      name,
+      synced: 1000 * hour,
+      history,
+      ...analytics(history, 1000 * hour),
+    };
+    return { id: name, snapshot: JSON.stringify(snapshot) };
+  };
+  const results = [site("mail.si", 1), site("quiet.si", 0)];
+  t.mock.method(globalThis, "fetch", async (url) =>
+    Response.json(
+      url.includes("/zones?")
+        ? {
+            success: true,
+            result: results.map(({ id }) => ({
+              name: id,
+              account: { id: "acct" },
+            })),
+            result_info: { total_pages: 1 },
+          }
+        : {
+            data: {
+              viewer: {
+                accounts: [{ rows: [] }],
+                zones: [{ rows: [], routing: [] }],
+              },
+            },
+          },
+    ),
+  );
+  const [active, quiet] = await dashboardSites({
+    CF_READ_TOKEN: "readonly",
+    DB: { prepare: () => ({ all: () => ({ results }) }) },
+  });
+  for (const s of [active, quiet]) {
+    assert.equal(s.traffic.reduce((n, r) => n + r.visits, 0), 24);
+    assert.equal(s.liveTraffic, undefined);
+    assert.equal(s.ranges["7d"].traffic, null);
+  }
+  assert.equal(active.mail.sent, 24);
+  assert.equal(active.ranges["7d"].mail, null);
+  assert.equal(active.ranges["28d"].mail, null);
+  assert.equal(quiet.mail.sent, 0);
+  assert.equal(quiet.ranges["28d"].mail.sent, 0);
+});
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync } from "node:fs";
 
